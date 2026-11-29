@@ -7,11 +7,25 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
   console.log(`Received ${topic} webhook for ${shop}`);
 
-  // Webhook requests can trigger multiple times and after an app has already been uninstalled.
-  // If this webhook already ran, the session may have been deleted previously.
+  // 1. Delete active session if any
   if (session) {
     await db.session.deleteMany({ where: { shop } });
   }
 
-  return new Response();
+  // 2. Mark shop as uninstalled and disable its modules
+  const shopRecord = await db.shop.findUnique({ where: { domain: shop } });
+  if (shopRecord) {
+    await db.$transaction([
+      db.shop.update({
+        where: { id: shopRecord.id },
+        data: { uninstalledAt: new Date() },
+      }),
+      db.moduleConfig.updateMany({
+        where: { shopId: shopRecord.id },
+        data: { enabled: false },
+      }),
+    ]);
+  }
+
+  return new Response(null, { status: 200 });
 };
