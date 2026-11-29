@@ -1,18 +1,31 @@
-FROM node:22-alpine
+FROM node:22-alpine AS base
 RUN apk add --no-cache openssl
-
-EXPOSE 3000
+RUN corepack enable && corepack prepare pnpm@latest --activate
 
 WORKDIR /app
 
-ENV NODE_ENV=production
+FROM base AS dependencies
+COPY package.json pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
 
-COPY package.json package-lock.json* ./
-
-RUN npm ci --omit=dev && npm cache clean --force
-
+FROM dependencies AS build
 COPY . .
+RUN pnpm run build
 
-RUN npm run build
+FROM base AS runner
+ENV NODE_ENV=production
+ENV PORT=3000
 
-CMD ["npm", "run", "docker-start"]
+COPY package.json pnpm-lock.yaml ./
+RUN pnpm install --prod --frozen-lockfile
+
+COPY --from=build /app/build ./build
+COPY --from=build /app/prisma ./prisma
+COPY --from=build /app/package.json ./package.json
+
+# Generate Prisma Client for production runtime
+RUN pnpm exec prisma generate
+
+EXPOSE 3000
+
+CMD ["sh", "-c", "pnpm exec prisma migrate deploy && pnpm run start"]

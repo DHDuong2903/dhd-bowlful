@@ -4,6 +4,8 @@
   "scripts": {
     "build": "react-router build",
     "dev": "shopify app dev",
+    "dev:prod-config": "shopify app dev --config production",
+    "deploy:prod": "shopify app deploy --config production",
     "config:link": "shopify app config link",
     "generate": "shopify app generate",
     "deploy": "shopify app deploy",
