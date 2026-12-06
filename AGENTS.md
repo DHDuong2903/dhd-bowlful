@@ -1,11 +1,19 @@
 # AGENTS.md
 
+## BẮT BUỘC CHO TẤT CẢ AGENT
+> [!IMPORTANT]
+> **ĐỌC KỸ `docs/` TRƯỚC KHI LÀM BẤT KỲ TICKET NÀO:**
+> 1. `docs/context-pack.md`: Ngữ cảnh sản phẩm **Bowlful – Pet Store Upsell** (app cho store thú cưng với Finder quiz và Bundles, KHÔNG PHẢI app bát ăn/combo ăn).
+> 2. `docs/system.md`: Đặc tả kỹ thuật, roadmap scope, kiến trúc module độc lập.
+> 3. `docs/ux.md`: Hướng dẫn thiết kế Polaris và giao diện Storefront.
+
 ## Overview
 Dự án Shopify App `dhd-bowlful` xây dựng trên React Router v7, Shopify App React Router SDK, Prisma ORM, và PostgreSQL.
 
 ## Architecture & Environments
 1. **Development (Local)**:
-   - File cấu hình: `shopify.app.dev.toml` (App Name: `dhd-bowlful-dev`, Client ID riêng).
+   - File cấu hình: `shopify.app.dev.toml` (App Name: `dhd-bowlful-dev`, Client ID: `5ab2229262eea4e0d50ebd18895ae421`).
+   - File mặc định `shopify.app.toml` LUÔN trỏ vào app dev với `automatically_update_urls_on_dev = true`.
    - Chạy lệnh: `pnpm run dev`.
    - Database: Docker PostgreSQL local lắng nghe tại `127.0.0.1:5433`.
 2. **Production**:
