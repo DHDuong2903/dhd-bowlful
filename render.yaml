@@ -20,6 +20,11 @@ services:
         fromDatabase:
           name: dhd-bowlful-db
           property: connectionString
+      # Prisma uses `directUrl` for migrations. Neon requires the direct
+      # (non-pooler) connection string for `prisma migrate deploy`.
+      # Set this in the Render dashboard to the Neon direct connection string.
+      - key: DIRECT_URL
+        sync: false
 
 databases:
   - name: dhd-bowlful-db

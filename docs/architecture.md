@@ -12,8 +12,27 @@ App triển khai đầy đủ 3 webhooks quyền riêng tư và bảo vệ dữ 
 ### Quy tắc xử lý:
 - Sử dụng `authenticate.webhook(request)` từ `@shopify/shopify-app-react-router`. Hàm này tự động xác thực chữ ký số HMAC của Shopify; nếu HMAC không hợp lệ sẽ trả về lỗi `401 Unauthorized`.
 - Xử lý thành công phải phản hồi HTTP status `200` để Shopify xác nhận webhook đã được tiếp nhận.
+- Logic nghiệp vụ của `shop/redact` nằm trong `app/compliance.server.ts` (`handleShopRedact`) để có thể unit test được, route chỉ là lớp vận chuyển.
 
-## 2. Phân tách môi trường (Environments)
+### Guard khi webhook `app/uninstalled` bị lỡ:
+`shop/redact` được Shopify gửi ~48 giờ sau khi gỡ app. Nếu webhook `app/uninstalled` bị mất (server ngủ, timeout 5s, deploy restart...), `uninstalledAt` vẫn là `NULL` và guard cũ sẽ bỏ qua redaction vĩnh viễn — dữ liệu merchant không bao giờ bị xoá (vi phạm GDPR).
+
+Vì vậy khi `uninstalledAt === null`, app gọi Admin API để dò trạng thái cài đặt (`probeInstallState` trong `app/compliance.server.ts`):
+
+| Kết quả dò | Hành động |
+| :--- | :--- |
+| `installed` (gọi API thành công) | Merchant đã cài lại → **giữ** dữ liệu |
+| `uninstalled` (401/403 hoặc không có offline session) | Đã gỡ app → **xoá** dữ liệu (và đánh dấu `uninstalledAt`) |
+| `unknown` (lỗi mạng, GraphQL error) | **Giữ** dữ liệu — không bao giờ xoá khi chưa chắc chắn |
+
+Nguồn sự thật là offline access token: khi app bị gỡ, Shopify thu hồi token nên Admin API trả về 401.
+
+## 2. API Version
+App dùng **2026-10** (stable), thống nhất ở cả 3 file TOML (`api_version`) và trong code (`ApiVersion.October26` trong `app/shopify.server.ts` và `.graphqlrc.ts`).
+
+Enum `ApiVersion` của `@shopify/shopify-api` chỉ có tới `October26 = "2026-10"`, nên `2027-01` (release candidate) không dùng được cho production. Cần nâng cấp lên `2027-01` sau 01/01/2027 khi bản đó trở thành stable.
+
+## 3. Phân tách môi trường (Environments)
 - **Development**:
   - Client ID: `5ab2229262eea4e0d50ebd18895ae421` (`dhd-bowlful-dev`)
   - Config: `shopify.app.dev.toml` / `shopify.app.toml`
@@ -25,6 +44,29 @@ App triển khai đầy đủ 3 webhooks quyền riêng tư và bảo vệ dữ 
   - URL cố định (`https://dhd-bowlful.onrender.com`).
   - Database: Neon.tech PostgreSQL (dùng `DATABASE_URL` có connection pooler và `DIRECT_URL` cho Prisma Migrate).
 
-## 3. Access Scopes
+## 4. Access Scopes
 - Phạm vi tối thiểu cho MVP: `read_products`.
 - Lý do: Chỉ đọc thông tin danh mục sản phẩm (catalog) phục vụ tính năng core, không có luồng ghi sản phẩm nào trong MVP.
+
+## 5. Module System
+`app/modules.server.ts` là nguồn sự thật duy nhất cho danh sách module:
+
+```ts
+export const MODULE_NAMES = ["finder", "bundles", "recommendations", "pet_profile", "reorder"] as const;
+export type ModuleName = (typeof MODULE_NAMES)[number];
+```
+
+- `isModuleName(value)` — type guard runtime, dùng để validate module trước khi ghi vào DB.
+- `setModuleEnabled(shop, module, enabled)` — bật/tắt module (tự tạo shop record nếu cần).
+- `ensureShopRecord(shop)` — **read-then-write**: chỉ ghi DB khi shop chưa tồn tại (cài mới) hoặc `uninstalledAt !== null` (cài lại). Loader admin chạy mỗi lần mở trang nên không được `upsert` vô điều kiện.
+
+## 6. Cổng xác minh (Verification Gate)
+Mọi ticket phải kèm kết quả lệnh thật. Test tự động hiện có:
+
+| File test | Phủ |
+| :--- | :--- |
+| `test/config.test.ts` | Mỗi `uri`/`compliance_topics` trong 3 file TOML đều có route file tương ứng; `api_version` đồng bộ; scope chỉ `read_products` |
+| `test/webhooks.test.ts` | HMAC sai → 401, đúng → 200; guard redact xử lý cả trường hợp lỡ webhook uninstall; `ModuleName` constants |
+| `test/modules.test.ts` | Logic `Shop` / `ModuleConfig` |
+
+Lệnh chuẩn: `pnpm test`, `pnpm run typecheck`, `pnpm run build`.

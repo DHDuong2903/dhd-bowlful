@@ -1,6 +1,28 @@
 import db from "./db.server";
 
-export type ModuleName = "finder" | "bundles" | "recommendations" | "pet_profile" | "reorder" | string;
+/**
+ * Canonical list of Bowlful modules.
+ * Use this constant for runtime validation and the derived type for compile-time checks.
+ */
+export const MODULE_NAMES = [
+  "finder",
+  "bundles",
+  "recommendations",
+  "pet_profile",
+  "reorder",
+] as const;
+
+export type ModuleName = (typeof MODULE_NAMES)[number];
+
+/**
+ * Runtime type guard: is the given string a known module?
+ */
+export function isModuleName(value: unknown): value is ModuleName {
+  return (
+    typeof value === "string" &&
+    (MODULE_NAMES as readonly string[]).includes(value)
+  );
+}
 
 /**
  * Checks if a specific module is enabled for a given shop domain.
@@ -35,19 +57,83 @@ export async function isModuleEnabled(
 }
 
 /**
- * Helper to ensure a shop record exists and is marked as active.
- * Used during auth/installation.
+ * Ensures a shop record exists and is marked as active.
+ *
+ * READ-THEN-WRITE on purpose: the admin layout loader runs on every admin page
+ * load, and an unconditional `upsert` would issue an UPDATE (and bump
+ * `updated_at`) on every single request. We only write when the state actually
+ * needs to change:
+ *  - shop row missing      -> INSERT (first install)
+ *  - shop was uninstalled  -> UPDATE `uninstalled_at = null` (reinstall)
+ *  - shop already active   -> no DB write at all
  */
-export async function upsertShopRecord(shopDomain: string) {
-  return await db.shop.upsert({
+export async function ensureShopRecord(shopDomain: string) {
+  if (!shopDomain) {
+    throw new Error("ensureShopRecord requires a shop domain");
+  }
+
+  const existing = await db.shop.findUnique({
     where: { domain: shopDomain },
+  });
+
+  if (!existing) {
+    return await db.shop.create({
+      data: {
+        domain: shopDomain,
+        installedAt: new Date(),
+        uninstalledAt: null,
+      },
+    });
+  }
+
+  if (existing.uninstalledAt !== null) {
+    // Reinstall: reactivate the shop.
+    return await db.shop.update({
+      where: { id: existing.id },
+      data: { uninstalledAt: null },
+    });
+  }
+
+  // Already active - no write.
+  return existing;
+}
+
+/**
+ * Backwards-compatible alias for {@link ensureShopRecord}.
+ */
+export const upsertShopRecord = ensureShopRecord;
+
+/**
+ * Enables or disables a module for a shop, validating the module name first.
+ */
+export async function setModuleEnabled(
+  shopDomain: string,
+  module: string,
+  enabled: boolean,
+): Promise<void> {
+  if (!isModuleName(module)) {
+    throw new Error(
+      `Unknown module "${module}". Expected one of: ${MODULE_NAMES.join(", ")}`,
+    );
+  }
+
+  const shop = await ensureShopRecord(shopDomain);
+
+  await db.moduleConfig.upsert({
+    where: {
+      shopId_module: {
+        shopId: shop.id,
+        module,
+      },
+    },
     create: {
-      domain: shopDomain,
-      installedAt: new Date(),
-      uninstalledAt: null,
+      shopId: shop.id,
+      module,
+      enabled,
+      settings: {},
     },
     update: {
-      uninstalledAt: null,
+      enabled,
     },
   });
 }
