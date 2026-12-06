@@ -11,6 +11,10 @@ jobs:
     name: Lint, Typecheck, Test & Build
     runs-on: ubuntu-latest
 
+    # Service containers chạy trong Docker của runner và được expose ra HOST qua
+    # `ports:`. Job chạy trực tiếp trên VM (không phải trong container), nên phải
+    # truy cập service bằng `localhost:<port-mapped>`, KHÔNG phải hostname `postgres`
+    # (hostname đó chỉ resolve được khi job chạy trong container).
     services:
       postgres:
         image: postgres:16-alpine
@@ -24,7 +28,11 @@ jobs:
           --health-cmd pg_isready
           --health-interval 10s
           --health-timeout 5s
-          --health-retries 5
+          --health-retries 10
+
+    env:
+      DATABASE_URL: "postgresql://shopify:shopify_secret@localhost:5432/dhd_bowlful_test?schema=public"
+      DIRECT_URL: "postgresql://shopify:shopify_secret@localhost:5432/dhd_bowlful_test?schema=public"
 
     steps:
       - name: Checkout Code
@@ -56,10 +64,21 @@ jobs:
       - name: Install Dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Wait for PostgreSQL to be ready
+        shell: bash
+        run: |
+          for i in {1..30}; do
+            if pg_isready -h localhost -p 5432 -U shopify -d dhd_bowlful_test; then
+              echo "PostgreSQL is ready"
+              exit 0
+            fi
+            echo "Waiting for PostgreSQL... ($i/30)"
+            sleep 2
+          done
+          echo "::error::PostgreSQL did not become ready in time"
+          exit 1
+
       - name: Prisma Migrate & Generate
-        env:
-          DATABASE_URL: "postgresql://shopify:shopify_secret@postgres:5432/dhd_bowlful_test?schema=public"
-          DIRECT_URL: "postgresql://shopify:shopify_secret@postgres:5432/dhd_bowlful_test?schema=public"
         run: |
           pnpm exec prisma migrate deploy
           pnpm exec prisma generate
@@ -68,9 +87,6 @@ jobs:
         run: pnpm run typecheck
 
       - name: Run Tests
-        env:
-          DATABASE_URL: "postgresql://shopify:shopify_secret@postgres:5432/dhd_bowlful_test?schema=public"
-          DIRECT_URL: "postgresql://shopify:shopify_secret@postgres:5432/dhd_bowlful_test?schema=public"
         run: pnpm test
 
       - name: Run Build
