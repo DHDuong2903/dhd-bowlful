@@ -107,6 +107,8 @@ Cả 2 job deploy dùng `always() && needs.verify.result == 'success'` để job
 | `SHOPIFY_APP_AUTOMATION_TOKEN` | `deploy-extension` — tạo ở Dev Dashboard → Settings → App Automation Token (thay cho Partner token cũ) |
 | `RENDER_DEPLOY_HOOK_URL` | `deploy-admin` — Deploy Hook trong Render dashboard (URL chứa token, không được commit) |
 
+👉 **Hướng dẫn lấy và dán 2 secret này: [`docs/secrets-setup.md`](./secrets-setup.md)**
+
 ### Lệnh local tương ứng
 ```bash
 pnpm run config:validate     # validate shopify.app.production.toml

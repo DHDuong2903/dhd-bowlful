@@ -276,8 +276,13 @@ jobs:
       cancel-in-progress: false
 
     env:
-      # App Automation Token from the Dev Dashboard. Shopify CLI picks this up
-      # automatically in non-interactive environments.
+      # App Automation Token from the Dev Dashboard -> Settings -> App
+      # Automation Token. Shopify CLI picks this up automatically in
+      # non-interactive environments.
+      #
+      # NOTE: when the project upgrades to @shopify/cli >= 5, Shopify replaces
+      # this with a service account token and the env var becomes
+      # SHOPIFY_SERVICE_ACCOUNT_TOKEN. Do not set both at the same time.
       SHOPIFY_APP_AUTOMATION_TOKEN: ${{ secrets.SHOPIFY_APP_AUTOMATION_TOKEN }}
       SHOPIFY_CLI_NO_ANALYTICS: "1"
 
