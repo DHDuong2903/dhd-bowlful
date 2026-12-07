@@ -70,3 +70,41 @@ Mọi ticket phải kèm kết quả lệnh thật. Test tự động hiện có
 | `test/modules.test.ts` | Logic `Shop` / `ModuleConfig` |
 
 Lệnh chuẩn: `pnpm test`, `pnpm run typecheck`, `pnpm run build`.
+
+## 7. CI/CD: 3 workflow tách biệt
+
+Shopify app có 2 "hệ thống" đích khác nhau, nên deploy cũng phải tách:
+
+| Hệ thống đích | Deploy cái gì | Workflow | Công cụ |
+| :--- | :--- | :--- | :--- |
+| Render (web app) | React Router admin app: Admin UI, API routes, webhook handlers | `deploy-admin.yml` | Docker build + Render deploy hook |
+| Shopify (app version) | App config (scopes, webhooks, URLs) **+** Theme App Extensions | `deploy-extension.yml` | `shopify app deploy` |
+| — | Verify: lint, typecheck, test, build | `ci.yml` | Không deploy gì |
+
+### Ranh giới quan trọng
+`shopify app deploy` deploy **tất cả cùng lúc**: app config và extensions được versionize thành **một app version duy nhất**. Shopify CLI **không** hỗ trợ deploy riêng config, cũng không deploy riêng từng extension. Vì vậy "deploy-extension" theo nghĩa: config + tất cả extensions đi chung.
+
+### Path filter
+- `deploy-admin.yml` chạy khi có thay đổi ở `app/**`, `prisma/**`, `Dockerfile`, `package.json`…
+- `deploy-extension.yml` chạy khi có thay đổi ở `extensions/**` hoặc file TOML production.
+
+Cả hai đều chạy trên push vào `main`. `develop` chỉ chạy CI.
+
+### Secrets cần cấu hình trên GitHub
+| Secret | Dùng cho |
+| :--- | :--- |
+| `SHOPIFY_APP_AUTOMATION_TOKEN` | `deploy-extension.yml` — tạo ở Dev Dashboard → Settings → App Automation Token (thay cho Partner token cũ) |
+| `RENDER_DEPLOY_HOOK_URL` | `deploy-admin.yml` — Deploy Hook trong Render dashboard (URL chứa token, không được commit) |
+
+### Lệnh local tương ứng
+```bash
+pnpm run config:validate     # validate shopify.app.production.toml
+pnpm run deploy:admin        # build web app
+pnpm run deploy:extension    # build + deploy config & extensions
+pnpm run deploy:prod         # shopify app deploy --config production
+```
+
+### Ghi chú
+- `--allow-updates` bật sẵn trong CI (cho phép add/update config & extension).
+- `--allow-deletes` **không** bật mặc định vì có thể xoá extension khỏi app đang chạy. Chạy tay qua `workflow_dispatch` với input `allow_deletes=true`.
+- `--no-release` tạo app version nhưng chưa release tới merchant; dùng khi muốn kiểm tra trước.
