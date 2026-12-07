@@ -14,7 +14,11 @@ RUN pnpm run build
 
 FROM base AS runner
 ENV NODE_ENV=production
-ENV PORT=3000
+# PORT is intentionally NOT set here. Render injects PORT at runtime
+# (default 10000) and expects the app to bind to whatever value it is given.
+# Hardcoding 3000 would make the container listen on a port Render is not
+# proxying to, and the deploy would fail with "No open ports detected".
+# Locally, `pnpm start` falls back to 3000 via react-router-serve.
 
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --prod --frozen-lockfile

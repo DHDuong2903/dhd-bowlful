@@ -71,30 +71,43 @@ Mọi ticket phải kèm kết quả lệnh thật. Test tự động hiện có
 
 Lệnh chuẩn: `pnpm test`, `pnpm run typecheck`, `pnpm run build`.
 
-## 7. CI/CD: 3 workflow tách biệt
+## 7. CI/CD: 1 workflow, 3 job
 
 Shopify app có 2 "hệ thống" đích khác nhau, nên deploy cũng phải tách:
 
-| Hệ thống đích | Deploy cái gì | Workflow | Công cụ |
+| Hệ thống đích | Deploy cái gì | Job | Công cụ |
 | :--- | :--- | :--- | :--- |
-| Render (web app) | React Router admin app: Admin UI, API routes, webhook handlers | `deploy-admin.yml` | Docker build + Render deploy hook |
-| Shopify (app version) | App config (scopes, webhooks, URLs) **+** Theme App Extensions | `deploy-extension.yml` | `shopify app deploy` |
-| — | Verify: lint, typecheck, test, build | `ci.yml` | Không deploy gì |
+| Render (web app) | React Router admin app: Admin UI, API routes, webhook handlers | `deploy-admin` | Docker build + Render deploy hook |
+| Shopify (app version) | App config (scopes, webhooks, URLs) **+** Theme App Extensions | `deploy-extension` | `shopify app deploy` |
+| — | Verify: lint, typecheck, test, build | `verify` | Không deploy gì |
+
+Tất cả nằm trong **1 file**: `.github/workflows/ci-cd.yml`, chia làm 4 job (`changes` + 3 job trên).
 
 ### Ranh giới quan trọng
 `shopify app deploy` deploy **tất cả cùng lúc**: app config và extensions được versionize thành **một app version duy nhất**. Shopify CLI **không** hỗ trợ deploy riêng config, cũng không deploy riêng từng extension. Vì vậy "deploy-extension" theo nghĩa: config + tất cả extensions đi chung.
 
 ### Path filter
-- `deploy-admin.yml` chạy khi có thay đổi ở `app/**`, `prisma/**`, `Dockerfile`, `package.json`…
-- `deploy-extension.yml` chạy khi có thay đổi ở `extensions/**` hoặc file TOML production.
+GitHub Actions chỉ hỗ trợ `paths` ở cấp trigger (`on.push.paths`), **không có job-level**. Nên workflow dùng job `changes` với [`dorny/paths-filter`](https://github.com/dorny/paths-filter) để tính ra output, rồi 2 job deploy gate bằng `if: needs.changes.outputs.<x> == 'true'`.
 
-Cả hai đều chạy trên push vào `main`. `develop` chỉ chạy CI.
+- `admin` filter: `app/**`, `prisma/**`, `public/**`, `Dockerfile`, `package.json`, `pnpm-lock.yaml`, `render.yaml`, config build…
+- `extension` filter: `extensions/**`, `shopify.app.production.toml`, `shopify.app.toml`
+
+### Điều kiện chạy
+| Job | Điều kiện |
+| :--- | :--- |
+| `verify` | push/PR vào `main` hoặc `develop` |
+| `deploy-admin` | `verify` pass **và** ref là `main` **và** có thay đổi trong `admin` filter (hoặc dispatch tay) |
+| `deploy-extension` | `verify` pass **và** ref là `main` **và** có thay đổi trong `extension` filter (hoặc dispatch tay) |
+
+Cả 2 job deploy dùng `always() && needs.verify.result == 'success'` để job bị skip vì path filter không làm workflow bị báo fail.
 
 ### Secrets cần cấu hình trên GitHub
 | Secret | Dùng cho |
 | :--- | :--- |
-| `SHOPIFY_APP_AUTOMATION_TOKEN` | `deploy-extension.yml` — tạo ở Dev Dashboard → Settings → App Automation Token (thay cho Partner token cũ) |
-| `RENDER_DEPLOY_HOOK_URL` | `deploy-admin.yml` — Deploy Hook trong Render dashboard (URL chứa token, không được commit) |
+| `SHOPIFY_APP_AUTOMATION_TOKEN` | `deploy-extension` — tạo ở Dev Dashboard → Settings → App Automation Token (thay cho Partner token cũ) |
+| `RENDER_DEPLOY_HOOK_URL` | `deploy-admin` — Deploy Hook trong Render dashboard (URL chứa token, không được commit) |
+
+👉 **Hướng dẫn lấy và dán 2 secret này: [`docs/secrets-setup.md`](./secrets-setup.md)**
 
 ### Lệnh local tương ứng
 ```bash
@@ -108,3 +121,4 @@ pnpm run deploy:prod         # shopify app deploy --config production
 - `--allow-updates` bật sẵn trong CI (cho phép add/update config & extension).
 - `--allow-deletes` **không** bật mặc định vì có thể xoá extension khỏi app đang chạy. Chạy tay qua `workflow_dispatch` với input `allow_deletes=true`.
 - `--no-release` tạo app version nhưng chưa release tới merchant; dùng khi muốn kiểm tra trước.
+- `deploy-admin` build Docker image và boot smoke test trước khi bấm Render deploy hook, để image hỏng fail ở CI chứ không fail ở production.

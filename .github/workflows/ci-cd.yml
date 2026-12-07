@@ -1,0 +1,381 @@
+name: CI/CD
+
+# One workflow, three independent jobs.
+#
+# A Shopify app deploys to two different systems, so the deployment is split
+# by target, not by file:
+#
+#   verify             -> lint, typecheck, test, build. Deploys nothing.
+#   deploy-admin       -> the React Router web app (Admin UI, API routes,
+#                         webhook handlers) -> Render, via the Dockerfile and
+#                         the Render deploy hook.
+#   deploy-extension   -> app configuration (scopes, webhooks, URLs) and all
+#                         Theme App Extensions -> Shopify, via
+#                         `shopify app deploy`.
+#
+# `shopify app deploy` deploys the config and every extension together as a
+# single app version - Shopify CLI cannot deploy them separately.
+#
+# The path filters live in the `changes` job because GitHub Actions only
+# supports `paths` at the trigger level, not per job.
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+    inputs:
+      allow_deletes:
+        description: "Allow deleting extensions/config that no longer exist"
+        type: boolean
+        default: false
+
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Detect which parts of the app changed. `deploy-admin` and
+  # `deploy-extension` are gated on these outputs.
+  # ---------------------------------------------------------------------------
+  changes:
+    name: Detect changed components
+    runs-on: ubuntu-latest
+    outputs:
+      admin: ${{ steps.filter.outputs.admin }}
+      extension: ${{ steps.filter.outputs.extension }}
+    steps:
+      # dorny/paths-filter uses git on push events, so the repo must be
+      # checked out with the full history.
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Filter changed paths
+        id: filter
+        uses: dorny/paths-filter@v4
+        with:
+          filters: |
+            admin:
+              - 'app/**'
+              - 'prisma/**'
+              - 'public/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'Dockerfile'
+              - '.dockerignore'
+              - 'render.yaml'
+              - 'tsconfig.json'
+              - 'vite.config.ts'
+              - 'vitest.config.ts'
+              - '.graphqlrc.ts'
+              - 'env.d.ts'
+            extension:
+              - 'extensions/**'
+              - 'shopify.app.production.toml'
+              - 'shopify.app.toml'
+
+  # ---------------------------------------------------------------------------
+  # Verify only. Never deploys anything.
+  # ---------------------------------------------------------------------------
+  verify:
+    name: Lint, Typecheck, Test & Build
+    runs-on: ubuntu-latest
+
+    # Service containers chạy trong Docker của runner và được expose ra HOST qua
+    # `ports:`. Job chạy trực tiếp trên VM (không phải trong container), nên phải
+    # truy cập service bằng `localhost:<port-mapped>`, KHÔNG phải hostname `postgres`
+    # (hostname đó chỉ resolve được khi job chạy trong container).
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: shopify
+          POSTGRES_PASSWORD: shopify_secret
+          POSTGRES_DB: dhd_bowlful_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: "postgresql://shopify:shopify_secret@localhost:5432/dhd_bowlful_test?schema=public"
+      DIRECT_URL: "postgresql://shopify:shopify_secret@localhost:5432/dhd_bowlful_test?schema=public"
+      # Fake Shopify credentials - only used to sign/validate test webhooks.
+      # The webhook tests never call the real Shopify API.
+      SHOPIFY_API_KEY: "test-api-key"
+      SHOPIFY_API_SECRET: "test-api-secret"
+      SHOPIFY_APP_URL: "https://example.com"
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - name: Get pnpm store directory
+        shell: bash
+        run: |
+          echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Wait for PostgreSQL to be ready
+        shell: bash
+        run: |
+          for i in {1..30}; do
+            if pg_isready -h localhost -p 5432 -U shopify -d dhd_bowlful_test; then
+              echo "PostgreSQL is ready"
+              exit 0
+            fi
+            echo "Waiting for PostgreSQL... ($i/30)"
+            sleep 2
+          done
+          echo "::error::PostgreSQL did not become ready in time"
+          exit 1
+
+      - name: Prisma Migrate & Generate
+        run: |
+          pnpm exec prisma migrate deploy
+          pnpm exec prisma generate
+
+      - name: Run Lint
+        run: pnpm run lint
+
+      - name: Run Typecheck
+        run: pnpm run typecheck
+
+      - name: Run Tests
+        run: pnpm test
+
+      - name: Run Build
+        run: pnpm run build
+
+  # ---------------------------------------------------------------------------
+  # Deploy the web app to Render.
+  # ---------------------------------------------------------------------------
+  deploy-admin:
+    name: Deploy admin app to Render
+    needs: [verify, changes]
+    # Only on main. A manual dispatch always deploys.
+    if: >-
+      always() &&
+      needs.verify.result == 'success' &&
+      github.ref == 'refs/heads/main' &&
+      (needs.changes.outputs.admin == 'true' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+
+    concurrency:
+      group: deploy-admin-${{ github.ref }}
+      cancel-in-progress: false
+
+    env:
+      NODE_ENV: production
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Render builds the image from the Dockerfile itself, so this build is a
+      # fail-fast check that the same Dockerfile will not break in production.
+      - name: Build Docker image
+        run: docker build -t dhd-bowlful:${{ github.sha }} .
+
+      # Mirrors how Render runs the container: Render injects PORT at runtime
+      # (default 10000) and expects the app to bind to it. The smoke test
+      # therefore passes PORT explicitly and checks that the app actually
+      # answers on that port - if the Dockerfile ever hardcoded a different
+      # port, this step fails here instead of at deploy time.
+      #
+      # The container CMD runs `prisma migrate deploy` first, so it needs a
+      # reachable Postgres. A throwaway one is started for the smoke test.
+      - name: Start throwaway Postgres
+        run: |
+          docker network create bowlful-smoke
+          docker run -d --name smoke-db --network bowlful-smoke \
+            -e POSTGRES_USER=shopify \
+            -e POSTGRES_PASSWORD=shopify_secret \
+            -e POSTGRES_DB=dhd_bowlful_test \
+            postgres:16-alpine
+          for i in {1..30}; do
+            if docker exec smoke-db pg_isready -U shopify >/dev/null 2>&1; then
+              echo "PostgreSQL is ready"
+              exit 0
+            fi
+            echo "Waiting for PostgreSQL... ($i/30)"
+            sleep 2
+          done
+          echo "::error::PostgreSQL did not become ready in time"
+          exit 1
+
+      - name: Verify image boots and serves on $PORT
+        run: |
+          docker run -d --name smoke --network bowlful-smoke -p 10000:10000 \
+            -e NODE_ENV=production \
+            -e PORT=10000 \
+            -e SHOPIFY_APP_URL=https://dhd-bowlful.onrender.com \
+            -e SHOPIFY_API_KEY=smoke-key \
+            -e SHOPIFY_API_SECRET=smoke-secret \
+            -e DATABASE_URL="postgresql://shopify:shopify_secret@smoke-db:5432/dhd_bowlful_test?schema=public" \
+            -e DIRECT_URL="postgresql://shopify:shopify_secret@smoke-db:5432/dhd_bowlful_test?schema=public" \
+            dhd-bowlful:${{ github.sha }}
+          for i in {1..20}; do
+            if curl --fail --silent --output /dev/null http://127.0.0.1:10000/; then
+              echo "App is serving on PORT=10000"
+              docker logs smoke
+              docker rm -f smoke smoke-db
+              docker network rm bowlful-smoke
+              exit 0
+            fi
+            echo "Waiting for the app to start... ($i/20)"
+            sleep 2
+          done
+          echo "::error::The app did not answer on PORT=10000"
+          docker logs smoke
+          docker rm -f smoke smoke-db
+          docker network rm bowlful-smoke
+          exit 1
+
+      # Render picks up the new image from the pushed commit. The deploy hook
+      # triggers the build immediately instead of waiting for Render's own
+      # git-polling interval.
+      #
+      # The hook URL contains a secret token, so it is read from the
+      # repository secret and never printed.
+      - name: Trigger Render deploy
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "::error::RENDER_DEPLOY_HOOK_URL secret is not configured"
+            exit 1
+          fi
+          echo "Triggering Render deploy..."
+          curl --fail --silent --show-error \
+            --retry 3 --retry-delay 10 \
+            -X POST "$RENDER_DEPLOY_HOOK_URL"
+          echo "Render deploy triggered."
+
+  # ---------------------------------------------------------------------------
+  # Deploy app config + extensions to Shopify.
+  # ---------------------------------------------------------------------------
+  deploy-extension:
+    name: Deploy app config & extensions to Shopify
+    needs: [verify, changes]
+    # Only on main. A manual dispatch always deploys.
+    if: >-
+      always() &&
+      needs.verify.result == 'success' &&
+      github.ref == 'refs/heads/main' &&
+      (needs.changes.outputs.extension == 'true' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+
+    concurrency:
+      group: deploy-extension-${{ github.ref }}
+      cancel-in-progress: false
+
+    env:
+      # App Automation Token from the Dev Dashboard -> Settings -> App
+      # Automation Token. Shopify CLI picks this up automatically in
+      # non-interactive environments.
+      #
+      # NOTE: when the project upgrades to @shopify/cli >= 5, Shopify replaces
+      # this with a service account token and the env var becomes
+      # SHOPIFY_SERVICE_ACCOUNT_TOKEN. Do not set both at the same time.
+      SHOPIFY_APP_AUTOMATION_TOKEN: ${{ secrets.SHOPIFY_APP_AUTOMATION_TOKEN }}
+      SHOPIFY_CLI_NO_ANALYTICS: "1"
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Validates the TOML against the Shopify schema before we touch the
+      # live app. A malformed TOML should fail here, not mid-deploy.
+      - name: Validate app configuration
+        run: pnpm exec shopify app config validate --config production
+
+      # Builds all extensions. Currently the repo has no extensions yet
+      # (extensions/ is empty), so this is a no-op until the Theme App
+      # Extension for the Finder quiz ships.
+      - name: Build extensions
+        run: pnpm exec shopify app build --config production --no-input
+
+      # --allow-updates lets us add and update config/extensions without an
+      # interactive prompt. --allow-deletes is NOT enabled by default: it can
+      # remove extensions from a live app, so it is opt-in via a manual
+      # workflow_dispatch input.
+      - name: Deploy app configuration and extensions
+        env:
+          ALLOW_DELETES: ${{ inputs.allow_deletes }}
+        run: |
+          if [ "$ALLOW_DELETES" = "true" ]; then
+            pnpm exec shopify app deploy \
+              --config production \
+              --no-input \
+              --allow-updates \
+              --allow-deletes \
+              --message "Deploy ${{ github.sha }}"
+          else
+            pnpm exec shopify app deploy \
+              --config production \
+              --no-input \
+              --allow-updates \
+              --message "Deploy ${{ github.sha }}"
+          fi
+
+      - name: List deployed app versions
+        run: pnpm exec shopify app versions list --config production
