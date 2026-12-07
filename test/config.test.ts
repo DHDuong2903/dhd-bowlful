@@ -64,7 +64,8 @@ function parseToml(filePath: string): {
         .filter(Boolean);
 
       if (current && key === "topics") current.topics = items;
-      if (current && key === "compliance_topics") current.complianceTopics = items;
+      if (current && key === "compliance_topics")
+        current.complianceTopics = items;
       continue;
     }
 
@@ -156,5 +157,26 @@ describe("Shopify app config (TOML) consistency", () => {
     expect(scopeLine![1].split(",").map((s) => s.trim())).toEqual([
       "read_products",
     ]);
+  });
+
+  it("app/scopes.ts declares the same scopes as the TOML files", async () => {
+    const { APP_SCOPES } = await import("../app/scopes");
+    const content = fs.readFileSync(
+      path.join(ROOT, "shopify.app.toml"),
+      "utf-8",
+    );
+    const scopeLine = content.match(/^scopes\s*=\s*"([^"]*)"/m);
+
+    expect([...APP_SCOPES]).toEqual(
+      scopeLine![1].split(",").map((s) => s.trim()),
+    );
+  });
+
+  it("the app does not depend on the SCOPES env var", () => {
+    const source = fs.readFileSync(
+      path.join(ROOT, "app", "shopify.server.ts"),
+      "utf-8",
+    );
+    expect(source).not.toContain("process.env.SCOPES");
   });
 });

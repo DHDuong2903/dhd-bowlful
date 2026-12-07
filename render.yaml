@@ -6,10 +6,11 @@ services:
     region: singapore # hoặc oregon, ohio, frankfurt tuỳ nhu cầu
     branch: main
     envVars:
-      - key: PORT
-        value: 3000
-      - key: NODE_ENV
-        value: production
+      # PORT and NODE_ENV are intentionally NOT declared here.
+      #   - Render injects PORT at runtime (default 10000). Declaring PORT=3000
+      #     here would make the container listen on a port Render does not
+      #     proxy to -> "No open ports detected".
+      #   - NODE_ENV=production is already set by the Dockerfile.
       - key: SHOPIFY_API_KEY
         sync: false
       - key: SHOPIFY_API_SECRET

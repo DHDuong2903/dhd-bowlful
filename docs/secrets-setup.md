@@ -87,11 +87,16 @@ Deploy hook chỉ kích hoạt build — Render vẫn cần đúng env vars đ�
 | `SHOPIFY_APP_URL`    | ✅       | `https://dhd-bowlful.onrender.com`         | Phải khớp `application_url` trong `shopify.app.production.toml`   |
 | `SHOPIFY_API_KEY`    | ✅       | Client ID của app production               | `54646a05142ce854ac02d8529c690a33`                                |
 | `SHOPIFY_API_SECRET` | ✅       | App secret (Settings → Client credentials) | Lấy từ Dev Dashboard, giống `shopify app env show`                |
-| `SCOPES`             | ✅       | `read_products`                            | Phải khớp scope trong TOML                                        |
 | `DATABASE_URL`       | ✅       | Neon pooled connection string              | Có thể lấy từ Render database, nhưng production nên dùng Neon     |
 | `DIRECT_URL`         | ✅       | Neon **direct** connection string          | Bắt buộc cho `prisma migrate deploy`. KHÔNG dùng pooled URL ở đây |
-| `PORT`               | ✅       | `3000`                                     | Phải khớp `EXPOSE 3000` trong Dockerfile                          |
-| `NODE_ENV`           | ✅       | `production`                               |                                                                   |
+
+**Không cần** đặt thêm các biến sau:
+
+| Biến       | Vì sao không cần                                                                                                                                                                                                                       |
+| :--------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`     | Render tự inject `PORT` (mặc định `10000`). App đọc `process.env.PORT` qua `react-router-serve`. **Không** hardcode `PORT=3000` — nếu container listen ở 3000 còn Render proxy vào 10000 thì deploy fail với "No open ports detected". |
+| `NODE_ENV` | Đã set sẵn trong Dockerfile (`ENV NODE_ENV=production`).                                                                                                                                                                               |
+| `SCOPES`   | App dùng Shopify-managed installation (token exchange). Scope được khai báo trong `shopify.app.*.toml` và apply khi deploy config. Code đọc từ `app/scopes.ts` (`APP_SCOPES`), không đọc env var.                                      |
 
 Lấy `SHOPIFY_API_SECRET` chính xác nhất bằng lệnh:
 
@@ -105,7 +110,7 @@ pnpm exec shopify app env show --config production
 
 - [ ] `SHOPIFY_APP_AUTOMATION_TOKEN` đã tạo trong GitHub Actions secrets
 - [ ] `RENDER_DEPLOY_HOOK_URL` đã tạo trong GitHub Actions secrets
-- [ ] Render service có đủ 8 env vars ở bảng trên
+- [ ] Render service có 5 env vars ở bảng mục 3 (không cần `PORT`, `NODE_ENV`, `SCOPES`)
 - [ ] `DIRECT_URL` trên Render là **direct** connection (không phải pooled)
 - [ ] `shopify.app.production.toml` có `application_url = "https://dhd-bowlful.onrender.com"`
 - [ ] Đã chạy `pnpm run config:validate` → valid
