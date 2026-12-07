@@ -5,14 +5,17 @@ import { AppProvider } from "@shopify/shopify-app-react-router/react";
 import { NavMenu } from "@shopify/app-bridge-react";
 
 import { authenticate } from "../shopify.server";
-import { upsertShopRecord } from "../modules.server";
+import { ensureShopRecord } from "../modules.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
 
-  // Ensure shop record is initialized/active upon app entry
+  // Ensure shop record is initialized/active upon app entry.
+  // ensureShopRecord() reads first and only writes when the state actually
+  // changed (first install / reinstall), so this does not write on every
+  // admin page load.
   if (session?.shop) {
-    await upsertShopRecord(session.shop);
+    await ensureShopRecord(session.shop);
   }
 
   // eslint-disable-next-line no-undef

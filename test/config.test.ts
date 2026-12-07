@@ -1,0 +1,160 @@
+import { describe, it, expect } from "vitest";
+import fs from "fs";
+import path from "path";
+
+const ROOT = path.resolve(__dirname, "..");
+const ROUTES_DIR = path.join(ROOT, "app", "routes");
+
+const TOML_FILES = [
+  "shopify.app.toml",
+  "shopify.app.dev.toml",
+  "shopify.app.production.toml",
+];
+
+type Subscription = {
+  uri?: string;
+  topics?: string[];
+  complianceTopics?: string[];
+  apiVersion?: string;
+};
+
+/**
+ * Minimal TOML reader for the subset used by Shopify app config files:
+ * - `key = "value"` scalars
+ * - `[[webhooks.subscriptions]]` array-of-tables
+ * - `key = [ "a", "b" ]` inline arrays
+ */
+function parseToml(filePath: string): {
+  scalars: Record<string, string>;
+  subscriptions: Subscription[];
+} {
+  const content = fs.readFileSync(filePath, "utf-8");
+  const scalars: Record<string, string> = {};
+  const subscriptions: Subscription[] = [];
+
+  let current: Subscription | null = null;
+
+  for (const rawLine of content.split("\n")) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+
+    if (line === "[[webhooks.subscriptions]]") {
+      current = {};
+      subscriptions.push(current);
+      continue;
+    }
+
+    // A new table header ends the current subscription block.
+    if (line.startsWith("[") && line.endsWith("]")) {
+      current = null;
+      continue;
+    }
+
+    const match = line.match(/^([A-Za-z0-9_]+)\s*=\s*(.+)$/);
+    if (!match) continue;
+
+    const [, key, rawValue] = match;
+
+    if (rawValue.startsWith("[")) {
+      const items = rawValue
+        .replace(/^\[/, "")
+        .replace(/\]$/, "")
+        .split(",")
+        .map((item) => item.trim().replace(/^["']|["']$/g, ""))
+        .filter(Boolean);
+
+      if (current && key === "topics") current.topics = items;
+      if (current && key === "compliance_topics") current.complianceTopics = items;
+      continue;
+    }
+
+    const value = rawValue.trim().replace(/^["']|["']$/g, "");
+
+    if (current) {
+      (current as Record<string, unknown>)[key] = value;
+    } else {
+      scalars[key] = value;
+    }
+  }
+
+  return { scalars, subscriptions };
+}
+
+function routeFileExists(urlPath: string): boolean {
+  // /webhooks/customers/data_request -> webhooks.customers.data_request.tsx
+  const flatName = urlPath.replace(/^\//, "").replace(/\//g, ".");
+  const candidates = [
+    path.join(ROUTES_DIR, `${flatName}.tsx`),
+    path.join(ROUTES_DIR, `${flatName}.ts`),
+    // React Router flat routes: webhooks.customers.data_request.tsx
+    path.join(ROUTES_DIR, `${flatName}.tsx`),
+  ];
+  return candidates.some((candidate) => fs.existsSync(candidate));
+}
+
+describe("Shopify app config (TOML) consistency", () => {
+  it.each(TOML_FILES)("%s exists", (file) => {
+    expect(fs.existsSync(path.join(ROOT, file))).toBe(true);
+  });
+
+  it.each(TOML_FILES)(
+    "%s: every webhook uri has a matching route file",
+    (file) => {
+      const { subscriptions } = parseToml(path.join(ROOT, file));
+
+      expect(subscriptions.length).toBeGreaterThan(0);
+
+      for (const subscription of subscriptions) {
+        expect(subscription.uri).toBeTruthy();
+        expect(
+          routeFileExists(subscription.uri!),
+          `${file}: webhook uri "${subscription.uri}" has no route file in app/routes`,
+        ).toBe(true);
+      }
+    },
+  );
+
+  it.each(TOML_FILES)(
+    "%s: every compliance_topic has a matching route file",
+    (file) => {
+      const { subscriptions } = parseToml(path.join(ROOT, file));
+
+      const complianceTopics = subscriptions.flatMap(
+        (subscription) => subscription.complianceTopics ?? [],
+      );
+
+      // Shopify requires these three privacy compliance webhooks.
+      expect(complianceTopics).toEqual(
+        expect.arrayContaining([
+          "customers/data_request",
+          "customers/redact",
+          "shop/redact",
+        ]),
+      );
+
+      for (const topic of complianceTopics) {
+        expect(
+          routeFileExists(`/webhooks/${topic}`),
+          `${file}: compliance topic "${topic}" has no route file in app/routes`,
+        ).toBe(true);
+      }
+    },
+  );
+
+  it.each(TOML_FILES)(
+    "%s: api_version is the supported stable version 2026-10",
+    (file) => {
+      const { scalars } = parseToml(path.join(ROOT, file));
+      expect(scalars.api_version).toBe("2026-10");
+    },
+  );
+
+  it.each(TOML_FILES)("%s: only requests the read_products scope", (file) => {
+    const content = fs.readFileSync(path.join(ROOT, file), "utf-8");
+    const scopeLine = content.match(/^scopes\s*=\s*"([^"]*)"/m);
+    expect(scopeLine).not.toBeNull();
+    expect(scopeLine![1].split(",").map((s) => s.trim())).toEqual([
+      "read_products",
+    ]);
+  });
+});
