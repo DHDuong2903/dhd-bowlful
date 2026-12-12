@@ -5,6 +5,11 @@ services:
     plan: free
     region: singapore # hoặc oregon, ohio, frankfurt tuỳ nhu cầu
     branch: main
+    # Deploys are triggered by the Render deploy hook from GitHub Actions
+    # (deploy-admin job), not by Render watching the branch. Setting this to
+    # `off` keeps it that way across Blueprint syncs - otherwise a sync would
+    # reset it to `commit` and every push would deploy twice.
+    autoDeployTrigger: off
     envVars:
       # PORT and NODE_ENV are intentionally NOT declared here.
       #   - Render injects PORT at runtime (default 10000). Declaring PORT=3000

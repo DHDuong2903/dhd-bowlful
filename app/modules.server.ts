@@ -15,6 +15,14 @@ export const MODULE_NAMES = [
 export type ModuleName = (typeof MODULE_NAMES)[number];
 
 /**
+ * Modules that have a real implementation and may be toggled by merchants.
+ * Unimplemented modules stay in `MODULE_NAMES` (and the `ModuleConfig` schema)
+ * but have their dashboard toggle hidden so the app never exposes controls for
+ * features that do not exist yet.
+ */
+export const IMPLEMENTED_MODULES: readonly ModuleName[] = [];
+
+/**
  * Runtime type guard: is the given string a known module?
  */
 export function isModuleName(value: unknown): value is ModuleName {
@@ -22,6 +30,13 @@ export function isModuleName(value: unknown): value is ModuleName {
     typeof value === "string" &&
     (MODULE_NAMES as readonly string[]).includes(value)
   );
+}
+
+/**
+ * Returns true only if the module is shipped and ready to be toggled in Admin.
+ */
+export function isModuleImplemented(module: ModuleName): boolean {
+  return IMPLEMENTED_MODULES.includes(module);
 }
 
 /**

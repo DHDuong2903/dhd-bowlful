@@ -1,26 +1,47 @@
 # System Specification: Bowlful – Pet Store Upsell
 
-## 1. Module System Architecture
-Hệ thống Bowlful xây dựng theo kiến trúc modular. Mọi tính năng upsell đều xoay quanh các module độc lập được quản lý bởi bảng `ModuleConfig`.
+Nguồn định hướng sản phẩm: [`docs/product-vision.md`](./product-vision.md) (v0.2).
 
-### Các module hệ thống:
-- `finder`: Pet Product Quiz / Recommendation Quiz dành cho khách ghé thăm store.
-- `bundles`: Tính năng Fixed Bundle trên trang sản phẩm hoặc giỏ hàng.
-- `recommendations` *(Post-MVP)*.
-- `pet_profile` *(Post-MVP)*.
-- `reorder` *(Post-MVP)*.
+## 1. Phạm vi kỹ thuật hiện tại
 
-## 2. Kế hoạch phân bổ Access Scopes (Scope Roadmap)
-Để tránh bắt merchant phải tái cấp quyền nhiều lần khi phát hành tính năng, bảng kế hoạch scope:
+Tính năng sản phẩm đầu tiên là **Offers**, bắt đầu từ cross-sell. App đọc sản phẩm trực tiếp từ Shopify bằng cú pháp tìm kiếm sản phẩm. Không có tính năng Scan catalog, không lưu snapshot catalog, không dựng Product Group như một màn hình riêng.
 
-| Giai đoạn | Scope | Lý do & Module sử dụng |
-| :--- | :--- | :--- |
-| **MVP v1 (Hiện tại)** | `read_products` | Quét danh mục sản phẩm của store, phục vụ AI auto-tag pet taxonomy |
-| **MVP v1 (Bundles)** | `write_discounts` *(khi release bundle)* | Tạo mã giảm giá tự động khi khách mua theo Bundle |
-| **MVP v1 (Analytics)** | `read_orders` *(khi release attribution)* | Tính toán doanh thu và tỷ lệ chuyển đổi gắn liền với Upsell / Bundle / Finder |
-| **Post-MVP (Reorder)** | `read_customers` *(khi release profile)* | Quản lý danh sách khách hàng đăng ký nhắc lịch mua lại đồ ăn pet |
+"Product Group" chỉ là bộ chọn sản phẩm nằm bên trong Offer. Điều kiện chọn dựa trên dữ liệu gốc của sản phẩm. Mọi luật do merchant đặt. Không dùng AI ở giai đoạn đầu.
 
-## 3. Data Model Requirements
-Mọi dữ liệu nghiệp vụ phải liên kết với `Shop` và có `shop_id` được index:
+Một danh sách Offers chung cho mọi loại. Mỗi dòng có nhãn loại. Bản v1 chỉ hiển thị ở trang sản phẩm.
+
+`ModuleConfig` vẫn là nơi lưu trạng thái bật/tắt theo shop. Chỉ module đã có code thật mới hiện nút bật/tắt trên Dashboard.
+
+## 2. Thứ tự làm
+
+Mỗi bước chỉ bắt đầu khi bước trước đã chạy thật trên một store thật.
+
+1. **Offers: Cross-sell** — đang đặc tả, xem `docs/features/offers/`.
+2. **Offers: Upsell** — đổi sang bản tốt hơn, ví dụ bao lớn hơn.
+3. **Offers: thêm vị trí hiển thị** — trang giỏ hàng, trang cảm ơn.
+4. **Offers: Post-purchase upsell** — extension riêng của Shopify, cần xin quyền, nằm ngoài kế hoạch gần.
+5. **Pet Facts, Pet Finder, Bundles, nhắc mua lại** — theo thứ tự này, cần nghiên cứu riêng.
+
+Epic E1 (onboarding theo loại hàng) tạm hoãn. Xem [`docs/epics/E1-onboarding-theo-loai-store.md`](./epics/E1-onboarding-theo-loai-store.md).
+
+## 3. Access Scopes
+
+Scope chỉ `read_products` cho đến khi một ticket nói khác và owner duyệt.
+
+| Giai đoạn    | Scope           | Lý do                                                                                               |
+| :----------- | :-------------- | :-------------------------------------------------------------------------------------------------- |
+| **Hiện tại** | `read_products` | Đọc sản phẩm từ Shopify để Offer chọn và hiển thị gợi ý. Không ghi ngược lên sản phẩm của merchant. |
+
+## 4. Data Model Requirements
+
+Mọi dữ liệu nghiệp vụ phải liên kết với `Shop` (`onDelete: Cascade`) và có `shop_id` được index:
+
 - `Shop`: Lưu trạng thái cài đặt của cửa hàng (`domain`, `plan`, `installed_at`, `uninstalled_at`).
 - `ModuleConfig`: Cấu hình bật/tắt và settings dạng JSON của từng module theo shop.
+- Dữ liệu Offer, khi làm: luật do merchant đặt, bộ chọn sản phẩm nằm trong Offer, ghim và loại trừ, số liệu hiệu quả. Không lưu dữ liệu cá nhân của khách hàng.
+
+**Hạ tầng giữ tối giản:** Chỉ dùng PostgreSQL + ứng dụng Node/React Router trên Render. Không đưa Redis hay hệ thống hàng đợi riêng vào kiến trúc cho tới khi tải thực tế yêu cầu. Không xây hạ tầng cho quy mô chưa tới.
+
+## 5. Ngoài phạm vi hiện tại
+
+Bundles, giảm giá, checkout, post-purchase, email, hồ sơ thú cưng, AI sinh nội dung, phân tích doanh thu theo đơn hàng. Chưa có billing và chưa đăng App Store cho đến khi v1 chạy thật.

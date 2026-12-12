@@ -121,28 +121,7 @@ describe("Ticket T2: Shop & ModuleConfig Infrastructure", () => {
     expect(await isModuleEnabled(testShop, "finder")).toBe(true);
   });
 
-  it("should PROTECT reinstalled shop when shop/redact arrives after reinstall", async () => {
-    // 1. Shop uninstalled then reinstalled within 48h
-    const shop = await upsertShopRecord(testShop);
-    expect(shop.uninstalledAt).toBeNull(); // Active store
-
-    // 2. Simulate shop/redact webhook check
-    const existingShop = await db.shop.findUnique({ where: { domain: testShop } });
-    if (existingShop && existingShop.uninstalledAt === null) {
-      // Must skip deletion!
-    } else if (existingShop) {
-      await db.$transaction(async (tx) => {
-        await tx.session.deleteMany({ where: { shop: testShop } });
-        await tx.shop.deleteMany({ where: { domain: testShop } });
-      });
-    }
-
-    // Verify shop was NOT deleted
-    const count = await db.shop.count({ where: { domain: testShop } });
-    expect(count).toBe(1);
-  });
-
-  it("should completely redact shop and cascaded configs when confirmed uninstalled (Idempotent)", async () => {
+  it("should completely redact shop and cascaded configs when handleShopRedact runs (Idempotent)", async () => {
     const shop = await upsertShopRecord(testShop);
     await db.shop.update({
       where: { id: shop.id },
@@ -167,21 +146,15 @@ describe("Ticket T2: Shop & ModuleConfig Infrastructure", () => {
       },
     });
 
-    // Run redact 1st time
-    await db.$transaction(async (tx) => {
-      await tx.session.deleteMany({ where: { shop: testShop } });
-      await tx.shop.deleteMany({ where: { domain: testShop } });
-    });
+    const { handleShopRedact } = await import("../app/compliance.server");
 
+    // Run redact 1st time
+    expect(await handleShopRedact(testShop)).toBe("redacted");
     expect(await db.shop.count({ where: { domain: testShop } })).toBe(0);
     expect(await db.moduleConfig.count({ where: { shopId: shop.id } })).toBe(0);
+    expect(await db.session.count({ where: { shop: testShop } })).toBe(0);
 
     // Run redact 2nd time (Duplicate / Retry webhook) - Must NOT throw
-    await expect(
-      db.$transaction(async (tx) => {
-        await tx.session.deleteMany({ where: { shop: testShop } });
-        await tx.shop.deleteMany({ where: { domain: testShop } });
-      }),
-    ).resolves.not.toThrow();
+    expect(await handleShopRedact(testShop)).toBe("noop");
   });
 });

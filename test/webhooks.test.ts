@@ -4,7 +4,13 @@ import type { ActionFunctionArgs } from "react-router";
 
 import db from "../app/db.server";
 import { handleShopRedact } from "../app/compliance.server";
-import { ensureShopRecord, isModuleName, MODULE_NAMES } from "../app/modules.server";
+import {
+  ensureShopRecord,
+  IMPLEMENTED_MODULES,
+  isModuleImplemented,
+  isModuleName,
+  MODULE_NAMES,
+} from "../app/modules.server";
 
 const API_SECRET = process.env.SHOPIFY_API_SECRET || "test-api-secret";
 const testShop = "test-pet-store.myshopify.com";
@@ -50,9 +56,8 @@ describe("Compliance webhook authentication", () => {
   });
 
   it("rejects a customers/data_request webhook with an invalid HMAC (401)", async () => {
-    const { action } = await import(
-      "../app/routes/webhooks.customers.data_request"
-    );
+    const { action } =
+      await import("../app/routes/webhooks.customers.data_request");
 
     const body = JSON.stringify({
       customer: { id: 42 },
@@ -71,9 +76,8 @@ describe("Compliance webhook authentication", () => {
   });
 
   it("accepts a customers/data_request webhook with a valid HMAC (200)", async () => {
-    const { action } = await import(
-      "../app/routes/webhooks.customers.data_request"
-    );
+    const { action } =
+      await import("../app/routes/webhooks.customers.data_request");
 
     const body = JSON.stringify({
       customer: { id: 42 },
@@ -88,9 +92,7 @@ describe("Compliance webhook authentication", () => {
   });
 
   it("rejects a customers/redact webhook with an invalid HMAC (401)", async () => {
-    const { action } = await import(
-      "../app/routes/webhooks.customers.redact"
-    );
+    const { action } = await import("../app/routes/webhooks.customers.redact");
 
     const body = JSON.stringify({
       customer: { id: 42 },
@@ -109,9 +111,7 @@ describe("Compliance webhook authentication", () => {
   });
 
   it("accepts a customers/redact webhook with a valid HMAC (200)", async () => {
-    const { action } = await import(
-      "../app/routes/webhooks.customers.redact"
-    );
+    const { action } = await import("../app/routes/webhooks.customers.redact");
 
     const body = JSON.stringify({
       customer: { id: 42 },
@@ -124,9 +124,43 @@ describe("Compliance webhook authentication", () => {
     expect(response).toBeInstanceOf(Response);
     expect((response as Response).status).toBe(200);
   });
+
+  it("rejects a shop/redact webhook with an invalid HMAC (401)", async () => {
+    const { action } = await import("../app/routes/webhooks.shop.redact");
+
+    const body = JSON.stringify({ shop_id: 1, shop_domain: testShop });
+    const request = buildWebhookRequest("shop/redact", body, {
+      hmac: "not-a-valid-hmac",
+    });
+
+    const response = await action(actionArgs(request)).catch(
+      (error: unknown) => error,
+    );
+
+    expect(response).toBeInstanceOf(Response);
+    expect((response as Response).status).toBe(401);
+  });
+
+  it("accepts a shop/redact webhook with a valid HMAC (200) and deletes shop data", async () => {
+    const { action } = await import("../app/routes/webhooks.shop.redact");
+    const shop = await ensureShopRecord(testShop);
+    await db.moduleConfig.create({
+      data: { shopId: shop.id, module: "finder", enabled: true },
+    });
+
+    const body = JSON.stringify({ shop_id: 1, shop_domain: testShop });
+    const request = buildWebhookRequest("shop/redact", body);
+
+    const response = await action(actionArgs(request));
+
+    expect(response).toBeInstanceOf(Response);
+    expect((response as Response).status).toBe(200);
+    expect(await db.shop.count({ where: { domain: testShop } })).toBe(0);
+    expect(await db.moduleConfig.count({ where: { shopId: shop.id } })).toBe(0);
+  });
 });
 
-describe("shop/redact guard when the app/uninstalled webhook was lost", () => {
+describe("shop/redact deletion semantics", () => {
   beforeEach(async () => {
     await db.session.deleteMany({ where: { shop: testShop } });
     await db.shop.deleteMany({ where: { domain: testShop } });
@@ -137,76 +171,71 @@ describe("shop/redact guard when the app/uninstalled webhook was lost", () => {
     await db.shop.deleteMany({ where: { domain: testShop } });
   });
 
-  it("redacts the shop when the app is no longer installed (missed uninstall webhook)", async () => {
-    // Shop record exists and still looks ACTIVE (uninstalledAt === null),
-    // because the app/uninstalled webhook never arrived.
+  it("deletes shop, modules, and sessions even when uninstalledAt is null (missed uninstall webhook)", async () => {
     const shop = await ensureShopRecord(testShop);
     await db.moduleConfig.create({
       data: { shopId: shop.id, module: "finder", enabled: true },
     });
+    await db.session.create({
+      data: {
+        id: `offline_${testShop}`,
+        shop: testShop,
+        state: "active",
+        accessToken: "test-token",
+        isOnline: false,
+      },
+    });
 
-    const result = await handleShopRedact(testShop, async () => "uninstalled");
+    const result = await handleShopRedact(testShop);
 
     expect(result).toBe("redacted");
     expect(await db.shop.count({ where: { domain: testShop } })).toBe(0);
     expect(await db.moduleConfig.count({ where: { shopId: shop.id } })).toBe(0);
+    expect(await db.session.count({ where: { shop: testShop } })).toBe(0);
   });
 
-  it("keeps the data when the app is still installed (merchant reinstalled)", async () => {
-    const shop = await ensureShopRecord(testShop);
-    await db.moduleConfig.create({
-      data: { shopId: shop.id, module: "finder", enabled: true },
-    });
-
-    const result = await handleShopRedact(testShop, async () => "installed");
-
-    expect(result).toBe("skipped-installed");
-    expect(await db.shop.count({ where: { domain: testShop } })).toBe(1);
-    expect(
-      await db.moduleConfig.count({ where: { shopId: shop.id } }),
-    ).toBe(1);
-  });
-
-  it("keeps the data when the install state cannot be determined", async () => {
-    const shop = await ensureShopRecord(testShop);
-
-    const result = await handleShopRedact(testShop, async () => "unknown");
-
-    expect(result).toBe("skipped-unknown");
-    expect(await db.shop.count({ where: { domain: testShop } })).toBe(1);
-    expect(shop.id).toBeTruthy();
-  });
-
-  it("redacts without probing when uninstalledAt is already set (normal path)", async () => {
+  it("deletes shop data when uninstalledAt is set (normal path)", async () => {
     const shop = await ensureShopRecord(testShop);
     await db.shop.update({
       where: { id: shop.id },
       data: { uninstalledAt: new Date() },
     });
 
-    let probed = false;
-    const result = await handleShopRedact(testShop, async () => {
-      probed = true;
-      return "installed";
-    });
+    const result = await handleShopRedact(testShop);
 
     expect(result).toBe("redacted");
-    expect(probed).toBe(false);
     expect(await db.shop.count({ where: { domain: testShop } })).toBe(0);
   });
 
-  it("is idempotent: a second run does not throw", async () => {
+  it("deletes orphan sessions even when the shop row is already gone", async () => {
+    await db.session.create({
+      data: {
+        id: `offline_${testShop}`,
+        shop: testShop,
+        state: "active",
+        accessToken: "orphan-token",
+        isOnline: false,
+      },
+    });
+
+    const result = await handleShopRedact(testShop);
+
+    expect(result).toBe("redacted");
+    expect(await db.session.count({ where: { shop: testShop } })).toBe(0);
+  });
+
+  it("is idempotent: a second run returns noop and does not throw", async () => {
     await ensureShopRecord(testShop);
 
-    const first = await handleShopRedact(testShop, async () => "uninstalled");
-    const second = await handleShopRedact(testShop, async () => "uninstalled");
+    const first = await handleShopRedact(testShop);
+    const second = await handleShopRedact(testShop);
 
     expect(first).toBe("redacted");
     expect(second).toBe("noop");
   });
 });
 
-describe("ModuleName constants", () => {
+describe("ModuleName constants and implementation guard", () => {
   it("exposes the canonical module list", () => {
     expect(MODULE_NAMES).toEqual([
       "finder",
@@ -226,5 +255,14 @@ describe("ModuleName constants", () => {
     expect(isModuleName("not_a_module")).toBe(false);
     expect(isModuleName("")).toBe(false);
     expect(isModuleName(undefined)).toBe(false);
+  });
+
+  it("keeps unimplemented modules disabled from dashboard toggles", () => {
+    for (const moduleName of MODULE_NAMES) {
+      expect(isModuleImplemented(moduleName)).toBe(
+        IMPLEMENTED_MODULES.includes(moduleName),
+      );
+    }
+    expect(IMPLEMENTED_MODULES).toEqual([]);
   });
 });
