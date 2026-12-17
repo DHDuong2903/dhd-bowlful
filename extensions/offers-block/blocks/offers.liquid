@@ -1,0 +1,42 @@
+{% liquid
+  assign product_id = product.id
+  assign design_mode = request.design_mode
+%}
+
+<div
+  class="bf-offers"
+  data-bf-offers
+  data-product-id="{{ product_id }}"
+  data-root-url="{{ routes.root_url }}"
+  data-design-mode="{% if design_mode %}true{% else %}false{% endif %}"
+  {% unless design_mode %}hidden{% endunless %}
+  {{ block.shopify_attributes }}
+>
+  {% if design_mode %}
+    <p class="bf-offers__note">Preview only</p>
+    <h2 class="bf-offers__title">You might also need</h2>
+    <ul class="bf-offers__grid">
+      {% for index in (1..4) %}
+        <li class="bf-offers__card">
+          <div class="bf-offers__image bf-offers__image--sample" aria-hidden="true"></div>
+          <p class="bf-offers__name">Sample product {{ index }}</p>
+          <p class="bf-offers__price">$12.00</p>
+          <span class="bf-offers__action">Add</span>
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+</div>
+
+{% schema %}
+{
+  "name": "Offers",
+  "target": "content",
+  "enabled_on": {
+    "templates": ["product"]
+  },
+  "javascript": "offers.js",
+  "stylesheet": "offers.css",
+  "settings": []
+}
+{% endschema %}

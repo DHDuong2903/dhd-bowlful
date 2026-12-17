@@ -6,8 +6,8 @@ application_url = "https://example.com"
 embedded = true
 
 [access_scopes]
-# MVP requirement: read_products to scan catalog. No write scope needed for MVP.
-scopes = "read_products"
+# Minimum scopes for product access and the app proxy.
+scopes = "read_products,write_app_proxy"
 
 [webhooks]
 api_version = "2026-10"
@@ -32,6 +32,15 @@ api_version = "2026-10"
   [[webhooks.subscriptions]]
   uri = "/webhooks/shop/redact"
   compliance_topics = [ "shop/redact" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/products"
+  topics = [ "products/create", "products/update", "products/delete" ]
+
+[app_proxy]
+url = "/apps/bowlful"
+prefix = "apps"
+subpath = "bowlful"
 
 [auth]
 redirect_urls = [ "https://example.com/api/auth" ]

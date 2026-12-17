@@ -42,6 +42,7 @@ model Shop {
   createdAt      DateTime       @default(now()) @map("created_at")
   updatedAt      DateTime       @updatedAt @map("updated_at")
   modules        ModuleConfig[]
+  offers         Offer[]
 
   @@index([domain])
   @@map("shops")
@@ -60,4 +61,58 @@ model ModuleConfig {
   @@unique([shopId, module])
   @@index([shopId])
   @@map("module_configs")
+}
+
+model Offer {
+  id                  String           @id @default(cuid())
+  shopId              String           @map("shop_id")
+  shop                Shop             @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  type                String           @default("cross_sell")
+  name                String
+  status              String           @default("inactive")
+  priority            Int
+  trigger             Json
+  recommend           Json
+  orderMode           String           @default("auto") @map("order_mode")
+  order               Json             @default("[]")
+  excludedIds         Json             @default("[]") @map("excluded_ids")
+  limit               Int              @default(4)
+  skipInCart          Boolean          @default(true) @map("skip_in_cart")
+  placements          Json
+  title               String           @default("You might also need")
+  firstViewAt         DateTime?        @map("first_view_at")
+  membersDirty        Boolean          @default(true) @map("members_dirty")
+  membersRefreshedAt  DateTime?        @map("members_refreshed_at")
+  membersRefreshingAt DateTime?        @map("members_refreshing_at")
+  createdAt           DateTime         @default(now()) @map("created_at")
+  updatedAt           DateTime         @updatedAt @map("updated_at")
+  members             OfferMember[]
+  stats               OfferStatDaily[]
+
+  @@index([shopId, status, priority])
+  @@index([shopId])
+  @@map("offers")
+}
+
+model OfferMember {
+  offerId   String  @map("offer_id")
+  offer     Offer   @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  side      String
+  productId String  @map("product_id")
+  handle    String?
+
+  @@id([offerId, side, productId])
+  @@index([offerId, side])
+  @@map("offer_members")
+}
+
+model OfferStatDaily {
+  offerId     String   @map("offer_id")
+  offer       Offer    @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  day         DateTime @db.Date
+  impressions Int      @default(0)
+  addToCarts  Int      @default(0) @map("add_to_carts")
+
+  @@id([offerId, day])
+  @@map("offer_stats_daily")
 }

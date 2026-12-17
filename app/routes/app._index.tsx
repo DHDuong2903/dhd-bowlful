@@ -1,182 +1,170 @@
-import type {
-  ActionFunctionArgs,
-  HeadersFunction,
-  LoaderFunctionArgs,
-} from "react-router";
-import { useFetcher, useLoaderData, useRouteError } from "react-router";
+import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
+import { useEffect, useState } from "react";
+import { useLoaderData, useNavigate, useRouteError } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
+import { useAppBridge } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
-import db from "../db.server";
+import { listOffers, shopForDomain } from "../offers/server/offers.server";
+import { themeEditorUrl } from "../offers/model/offer-form";
+import { isActiveOffersEmbed } from "../offers/model/theme-embed";
 import {
-  MODULE_NAMES,
-  isModuleImplemented,
-  isModuleName,
-  setModuleEnabled,
-  type ModuleName,
-} from "../modules.server";
-
-const MODULE_LABELS: Record<ModuleName, string> = {
-  recommendations: "Recommendations",
-  finder: "Finder (Quiz)",
-  bundles: "Bundles",
-  pet_profile: "Pet Profile",
-  reorder: "Reorder",
-};
+  OfferErrorState,
+  OfferSkeleton,
+  useLeavingPath,
+} from "../offers/components/OfferStatus";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
-  const shop = session.shop;
-
-  const modules = await db.moduleConfig.findMany({
-    where: { shop: { domain: shop } },
-  });
-
-  const byName = new Map(modules.map((m) => [m.module, m.enabled]));
+  const shop = await shopForDomain(session.shop);
+  const offers = await listOffers(shop.id);
+  const added = offers.some((offer) => offer.firstViewAt);
 
   return {
-    shop,
-    modules: MODULE_NAMES.map((name) => ({
-      name,
-      label: MODULE_LABELS[name],
-      enabled: byName.get(name) ?? false,
-      implemented: isModuleImplemented(name),
-    })),
+    added,
+    themeEditorUrl: themeEditorUrl(
+      session.shop,
+      process.env.SHOPIFY_API_KEY || "",
+    ),
   };
 };
 
-export const action = async ({ request }: ActionFunctionArgs) => {
-  const { session } = await authenticate.admin(request);
-
-  const formData = await request.formData();
-  const module = formData.get("module");
-  const enabled = formData.get("enabled") === "true";
-
-  if (!isModuleName(module)) {
-    return { ok: false as const, error: `Unknown module "${module}"` };
-  }
-
-  if (!isModuleImplemented(module)) {
-    return {
-      ok: false as const,
-      error: `Module "${module}" is not available yet.`,
-    };
-  }
-
-  await setModuleEnabled(session.shop, module, enabled);
-
-  return { ok: true as const, module, enabled };
-};
-
 export default function AppIndex() {
-  const { shop, modules } = useLoaderData<typeof loader>();
-  const fetcher = useFetcher<typeof action>();
-
-  const pendingModule = fetcher.formData?.get("module");
-  const availableModules = modules.filter((m) => m.implemented);
-  const upcomingModules = modules.filter((m) => !m.implemented);
+  const { added, themeEditorUrl: editorUrl } = useLoaderData<typeof loader>();
+  const navigate = useNavigate();
+  const leavingPath = useLeavingPath();
 
   return (
     <s-page heading="Bowlful">
-      <s-section heading="Overview">
-        <s-paragraph>
-          Bowlful is connected to <s-text type="strong">{shop}</s-text>.
-        </s-paragraph>
-      </s-section>
-
-      {availableModules.length > 0 ? (
-        <s-section heading="Modules">
-          <s-paragraph>
-            Enable or disable each module independently. Changes apply
-            immediately.
-          </s-paragraph>
-
-          <s-stack direction="block" gap="base">
-            {availableModules.map((module) => {
-              const isPending = pendingModule === module.name;
-
-              return (
-                <s-box
-                  key={module.name}
-                  padding="base"
-                  borderWidth="base"
-                  borderRadius="base"
-                >
-                  <s-stack
-                    direction="inline"
-                    gap="base"
-                    justifyContent="space-between"
-                    alignItems="center"
-                  >
-                    <s-text>{module.label}</s-text>
-                    <fetcher.Form method="post">
-                      <input type="hidden" name="module" value={module.name} />
-                      <input
-                        type="hidden"
-                        name="enabled"
-                        value={module.enabled ? "false" : "true"}
-                      />
-                      <s-button
-                        type="submit"
-                        variant={module.enabled ? "secondary" : "primary"}
-                        {...(isPending ? { loading: true } : {})}
-                      >
-                        {module.enabled ? "Disable" : "Enable"}
-                      </s-button>
-                    </fetcher.Form>
-                  </s-stack>
-                </s-box>
-              );
-            })}
-          </s-stack>
-        </s-section>
-      ) : null}
-
-      {upcomingModules.length > 0 ? (
-        <s-section heading="Coming soon">
-          <s-paragraph>
-            These modules are in development and will be unlocked as they ship.
-          </s-paragraph>
-
+      <s-stack direction="block" gap="small">
+        <s-heading fontSize="large-300">Welcome</s-heading>
+        <ThemeEmbedStatus editorUrl={editorUrl} />
+        <s-section>
+          <s-paragraph>Set up your first offer and see it on your store.</s-paragraph>
           <s-stack direction="block" gap="small">
-            {upcomingModules.map((module) => (
-              <s-box
-                key={module.name}
-                padding="base"
-                borderWidth="base"
-                borderRadius="base"
+            <s-stack
+              direction="inline"
+              gap="small"
+              justifyContent="space-between"
+              alignItems="center"
+            >
+              <s-text>Create your first offer</s-text>
+              <s-button
+                variant="primary"
+                loading={leavingPath === "/app/offers/new"}
+                onClick={() => navigate("/app/offers/new")}
               >
-                <s-stack
-                  direction="inline"
-                  gap="base"
-                  justifyContent="space-between"
-                  alignItems="center"
-                >
-                  <s-text color="subdued">{module.label}</s-text>
-                  <s-badge tone="neutral">Coming soon</s-badge>
-                </s-stack>
-              </s-box>
-            ))}
+                Create your first offer
+              </s-button>
+            </s-stack>
+            <s-stack
+              direction="inline"
+              gap="small"
+              justifyContent="space-between"
+              alignItems="center"
+            >
+              <s-text>Add the block to your product page</s-text>
+              <s-button variant="primary" href={editorUrl} target="_top">
+                Add the block to your product page
+              </s-button>
+            </s-stack>
+            <s-stack
+              direction="inline"
+              gap="small"
+              justifyContent="space-between"
+              alignItems="center"
+            >
+              <s-text>Check that it works</s-text>
+              <s-badge tone={added ? "success" : "neutral"}>
+                {added ? "Added" : "Not added"}
+              </s-badge>
+            </s-stack>
           </s-stack>
         </s-section>
-      ) : null}
-
-      <s-section heading="Status" slot="aside">
-        <s-unordered-list>
-          <s-list-item>
-            Store connection and permissions are active.
-          </s-list-item>
-          <s-list-item>
-            Next up: catalog sync, product groups, and storefront
-            recommendations.
-          </s-list-item>
-        </s-unordered-list>
-      </s-section>
+      </s-stack>
     </s-page>
   );
 }
 
+function ThemeEmbedStatus({ editorUrl }: { editorUrl: string }) {
+  const shopify = useAppBridge();
+  const [status, setStatus] = useState<"loading" | "error" | "on" | "off">(
+    "loading",
+  );
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadStatus = async () => {
+      try {
+        const extensions = await shopify.app.extensions();
+        const isActive = extensions.some(
+          (extension) =>
+            extension.type === "theme_app_extension" &&
+            extension.activations.some(isActiveOffersEmbed),
+        );
+        if (!cancelled) setStatus(isActive ? "on" : "off");
+      } catch (error) {
+        console.error("Failed to load the published theme app embed status.", error);
+        if (!cancelled) setStatus("error");
+      }
+    };
+
+    void loadStatus();
+    return () => {
+      cancelled = true;
+    };
+  }, [retry, shopify]);
+
+  return (
+    <s-section>
+      <s-stack
+        direction="inline"
+        gap="small"
+        justifyContent="space-between"
+        alignItems="center"
+      >
+        <s-stack direction="inline" gap="small" alignItems="center">
+          <s-text>App embed</s-text>
+          {status === "loading" ? (
+            <s-spinner accessibilityLabel="Loading app embed status" />
+          ) : status === "error" ? null : (
+            <s-badge tone={status === "on" ? "success" : "neutral"}>
+              {status === "on" ? "On" : "Off"}
+            </s-badge>
+          )}
+        </s-stack>
+        {status === "error" ? (
+          <s-stack direction="inline" gap="small" alignItems="center">
+            <s-text>Couldn&apos;t load the app embed status.</s-text>
+            <s-button
+              variant="tertiary"
+              onClick={() => {
+                setStatus("loading");
+                setRetry((current) => current + 1);
+              }}
+            >
+              Try again
+            </s-button>
+          </s-stack>
+        ) : status === "loading" ? null : (
+          <s-button variant="primary" href={editorUrl} target="_top">
+            {status === "on" ? "Disable Bowlful" : "Enable Bowlful"}
+          </s-button>
+        )}
+      </s-stack>
+    </s-section>
+  );
+}
+
+export function HydrateFallback() {
+  return <OfferSkeleton heading="Bowlful" />;
+}
+
 export function ErrorBoundary() {
-  return boundary.error(useRouteError());
+  const error = useRouteError();
+  if (error) return <OfferErrorState />;
+  return <OfferErrorState />;
 }
 
 export const headers: HeadersFunction = (headersArgs) => {

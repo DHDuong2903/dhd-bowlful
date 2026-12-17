@@ -26,11 +26,12 @@ Epic E1 (onboarding theo loại hàng) tạm hoãn. Xem [`docs/epics/E1-onboardi
 
 ## 3. Access Scopes
 
-Scope chỉ `read_products` cho đến khi một ticket nói khác và owner duyệt.
+Scope chỉ `read_products` cho đến khi một ticket nói khác và owner duyệt. Owner đã duyệt thêm `write_app_proxy` cho cấu hình app proxy ở O4.
 
-| Giai đoạn    | Scope           | Lý do                                                                                               |
-| :----------- | :-------------- | :-------------------------------------------------------------------------------------------------- |
-| **Hiện tại** | `read_products` | Đọc sản phẩm từ Shopify để Offer chọn và hiển thị gợi ý. Không ghi ngược lên sản phẩm của merchant. |
+| Giai đoạn    | Scope              | Lý do                                                                                               |
+| :----------- | :----------------- | :-------------------------------------------------------------------------------------------------- |
+| **Hiện tại** | `read_products`    | Đọc sản phẩm từ Shopify để Offer chọn và hiển thị gợi ý. Không ghi ngược lên sản phẩm của merchant. |
+| **Hiện tại** | `write_app_proxy`  | Cấu hình app proxy để storefront hỏi offer. Owner đã duyệt khi làm O4.                               |
 
 ## 4. Data Model Requirements
 

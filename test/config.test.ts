@@ -150,13 +150,62 @@ describe("Shopify app config (TOML) consistency", () => {
     },
   );
 
-  it.each(TOML_FILES)("%s: only requests the read_products scope", (file) => {
+  it.each(TOML_FILES)(
+    "%s: requests read_products and write_app_proxy",
+    (file) => {
+      const content = fs.readFileSync(path.join(ROOT, file), "utf-8");
+      const scopeLine = content.match(/^scopes\s*=\s*"([^"]*)"/m);
+      expect(scopeLine).not.toBeNull();
+      expect(scopeLine![1].split(",").map((s) => s.trim())).toEqual([
+        "read_products",
+        "write_app_proxy",
+      ]);
+    },
+  );
+
+  it.each(TOML_FILES)("%s: app proxy and product webhooks have routes", (file) => {
     const content = fs.readFileSync(path.join(ROOT, file), "utf-8");
-    const scopeLine = content.match(/^scopes\s*=\s*"([^"]*)"/m);
-    expect(scopeLine).not.toBeNull();
-    expect(scopeLine![1].split(",").map((s) => s.trim())).toEqual([
-      "read_products",
-    ]);
+    expect(content).toMatch(/\[app_proxy\]/);
+    expect(content).toMatch(/url\s*=\s*"\/apps\/bowlful"/);
+    expect(content).toMatch(/prefix\s*=\s*"apps"/);
+    expect(content).toMatch(/subpath\s*=\s*"bowlful"/);
+    expect(content).toContain("products/create");
+    expect(content).toContain("products/update");
+    expect(content).toContain("products/delete");
+    expect(
+      fs.existsSync(path.join(ROUTES_DIR, "apps.bowlful.offer.tsx")),
+    ).toBe(true);
+    expect(
+      fs.existsSync(path.join(ROUTES_DIR, "apps.bowlful.event.tsx")),
+    ).toBe(true);
+    expect(routeFileExists("/webhooks/products")).toBe(true);
+  });
+
+  it("theme app block files exist for the product page", () => {
+    const extensionRoot = path.join(ROOT, "extensions", "offers-block");
+    expect(
+      fs.existsSync(path.join(extensionRoot, "blocks", "offers.liquid")),
+    ).toBe(true);
+    expect(
+      fs.existsSync(path.join(extensionRoot, "assets", "offers.js")),
+    ).toBe(true);
+    expect(
+      fs.existsSync(path.join(extensionRoot, "assets", "offers.css")),
+    ).toBe(true);
+    const liquid = fs.readFileSync(
+      path.join(extensionRoot, "blocks", "offers.liquid"),
+      "utf-8",
+    );
+    expect(liquid).toContain("data-product-id");
+    expect(liquid).toContain("data-root-url");
+    expect(liquid).toContain("request.design_mode");
+    expect(liquid).toContain("Preview only");
+    const embed = fs.readFileSync(
+      path.join(extensionRoot, "blocks", "offers-embed.liquid"),
+      "utf-8",
+    );
+    expect(embed).toContain('"target": "body"');
+    expect(embed).toContain("data-bf-source=\"embed\"");
   });
 
   it("app/scopes.ts declares the same scopes as the TOML files", async () => {

@@ -12,6 +12,6 @@
  * production is an unnecessary source of drift between the deployed app and
  * the app configuration in the Partner Dashboard.
  */
-export const APP_SCOPES = ["read_products"] as const;
+export const APP_SCOPES = ["read_products", "write_app_proxy"] as const;
 
 export type AppScope = (typeof APP_SCOPES)[number];
