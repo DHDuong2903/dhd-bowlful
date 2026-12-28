@@ -240,7 +240,7 @@ describe("ModuleName constants and implementation guard", () => {
     expect(MODULE_NAMES).toEqual([
       "finder",
       "bundles",
-      "recommendations",
+      "offers",
       "pet_profile",
       "reorder",
     ]);
@@ -263,6 +263,6 @@ describe("ModuleName constants and implementation guard", () => {
         IMPLEMENTED_MODULES.includes(moduleName),
       );
     }
-    expect(IMPLEMENTED_MODULES).toEqual([]);
+    expect(IMPLEMENTED_MODULES).toEqual(["offers"]);
   });
 });
