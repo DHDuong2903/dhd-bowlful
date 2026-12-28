@@ -1,4 +1,10 @@
 import { parseSelector, selectorSchema, type Selector } from "./selector";
+import {
+  normalizeDiscountValue,
+  parseDiscountType,
+} from "./offer-discount";
+import type { OfferStyle } from "./offer-style";
+import { BUTTON_MAX_LENGTH, type TitleRun } from "./title-runs";
 
 export type OfferInput = {
   name: string;
@@ -12,6 +18,12 @@ export type OfferInput = {
   limit: number;
   skipInCart: boolean;
   placements: string[];
+  discountType?: "none" | "percent" | "amount";
+  discountValue?: string;
+  style?: OfferStyle;
+  titleRich?: TitleRun[];
+  buttonText?: string;
+  buttonRich?: TitleRun[];
 };
 
 export type OfferFormErrors = Record<string, string>;
@@ -42,6 +54,11 @@ export function validateOfferInput(input: OfferInput): OfferFormErrors {
   else if (title.length > 60)
     errors.title = "Title must be 60 characters or fewer.";
 
+  const buttonText = (input.buttonText ?? "Add").trim();
+  if (!buttonText) errors.buttonText = REQUIRED_FIELD_ERROR;
+  else if (buttonText.length > BUTTON_MAX_LENGTH)
+    errors.buttonText = `Button text must be ${BUTTON_MAX_LENGTH} characters or fewer.`;
+
   validateSelector(input.trigger, "trigger", errors);
   validateSelector(input.recommend, "recommend", errors);
 
@@ -61,6 +78,17 @@ export function validateOfferInput(input: OfferInput): OfferFormErrors {
 
   if (input.orderMode !== "auto" && input.orderMode !== "manual") {
     errors.orderMode = "Choose how recommendations are ordered.";
+  }
+
+  const discountType = parseDiscountType(input.discountType);
+  if (discountType !== "none") {
+    const value = normalizeDiscountValue(discountType, input.discountValue);
+    if (!value) {
+      errors.discountValue =
+        discountType === "percent"
+          ? "Enter a percentage from 1 to 100."
+          : "Enter an amount greater than 0.";
+    }
   }
 
   return errors;
@@ -224,6 +252,46 @@ export function moveItem<T>(items: T[], from: number, to: number): T[] {
 
 export function prioritiesFromOrder(ids: string[]) {
   return ids.map((id, priority) => ({ id, priority }));
+}
+
+export type Placement = "product_page" | "cart_page" | "cart_drawer";
+
+const PLACEMENTS: Placement[] = ["product_page", "cart_page", "cart_drawer"];
+
+export function parsePlacements(value: unknown): string[] {
+  if (!Array.isArray(value)) return ["product_page"];
+  return PLACEMENTS.filter((placement) => value.includes(placement));
+}
+
+export function togglePlacement(
+  placements: string[],
+  key: Placement,
+  on: boolean,
+): string[] {
+  const current = new Set(parsePlacements(placements));
+  if (on) current.add(key);
+  else current.delete(key);
+  return PLACEMENTS.filter((placement) => current.has(placement));
+}
+
+export function themeBlockUrls(shop: string, apiKey: string) {
+  const base = `https://${shop}/admin/themes/current/editor`;
+  const urls = (template: "product" | "cart") => {
+    const add = new URLSearchParams({
+      template,
+      addAppBlockId: `${apiKey}/offers`,
+      target: template === "product" ? "mainSection" : "newAppsSection",
+    });
+    const edit = new URLSearchParams({ template });
+    return {
+      add: `${base}?${add.toString()}`,
+      edit: `${base}?${edit.toString()}`,
+    };
+  };
+  return {
+    product_page: urls("product"),
+    cart_page: urls("cart"),
+  };
 }
 
 export function themeEditorUrl(shop: string, apiKey: string) {

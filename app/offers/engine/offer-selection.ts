@@ -3,6 +3,9 @@ export type OfferCandidate = {
   handle: string;
 };
 
+import type { OfferStyle } from "../model/offer-style";
+import type { TitleRun } from "../model/title-runs";
+
 export type SelectableOffer = {
   id: string;
   status: string;
@@ -13,17 +16,31 @@ export type SelectableOffer = {
   orderMode: string;
   order: string[];
   excludedIds: string[];
+  placements?: string[];
   triggerIds: string[];
   recommend: OfferCandidate[];
+  style?: OfferStyle;
+  titleRuns?: TitleRun[];
+  buttonText?: string;
+  buttonRuns?: TitleRun[];
+  discountType?: "none" | "percent" | "amount";
+  discountValue?: string | null;
 };
 
 export type SelectedOffer = {
   offerId: string;
   title: string;
+  titleRuns: TitleRun[];
+  buttonText: string;
+  buttonRuns: TitleRun[];
   limit: number;
   skipInCart: boolean;
   orderMode: "auto" | "manual";
   candidates: OfferCandidate[];
+  style: OfferStyle;
+  discountType: "none" | "percent" | "amount";
+  discountValue: string | null;
+  shopCurrency: string | null;
 };
 
 const CANDIDATE_LIMIT = 24;
@@ -46,6 +63,32 @@ function hashSeed(value: string): number {
     hash = Math.imul(hash, 16777619);
   }
   return hash >>> 0;
+}
+
+function showsOn(offer: SelectableOffer, placement: string): boolean {
+  const placements = offer.placements ?? ["product_page"];
+  return placements.includes(placement);
+}
+
+function toSelected(
+  offer: SelectableOffer,
+  candidates: OfferCandidate[],
+): SelectedOffer {
+  return {
+    offerId: offer.id,
+    title: offer.title,
+    titleRuns: offer.titleRuns ?? [],
+    buttonText: offer.buttonText || "Add",
+    buttonRuns: offer.buttonRuns ?? [],
+    limit: offer.limit,
+    skipInCart: offer.skipInCart,
+    orderMode: offer.orderMode === "manual" ? "manual" : "auto",
+    candidates: candidates.slice(0, CANDIDATE_LIMIT),
+    style: offer.style ?? {},
+    discountType: offer.discountType ?? "none",
+    discountValue: offer.discountValue ?? null,
+    shopCurrency: null,
+  };
 }
 
 function orderCandidates(
@@ -82,7 +125,10 @@ export function selectOfferForProduct(
         left.priority - right.priority || left.id.localeCompare(right.id),
     );
 
-  const winner = active.find((offer) => offer.triggerIds.includes(productId));
+  const winner = active.find(
+    (offer) =>
+      showsOn(offer, "product_page") && offer.triggerIds.includes(productId),
+  );
   if (!winner) return null;
 
   const excluded = new Set(winner.excludedIds);
@@ -93,12 +139,38 @@ export function selectOfferForProduct(
     ),
   );
 
-  return {
-    offerId: winner.id,
-    title: winner.title,
-    limit: winner.limit,
-    skipInCart: winner.skipInCart,
-    orderMode: winner.orderMode === "manual" ? "manual" : "auto",
-    candidates: candidates.slice(0, CANDIDATE_LIMIT),
-  };
+  return toSelected(winner, candidates);
+}
+
+export function selectOfferForCart(
+  offers: SelectableOffer[],
+  productIds: string[],
+  placement: "cart_page" | "cart_drawer" = "cart_page",
+): SelectedOffer | null {
+  if (productIds.length === 0) return null;
+  const cartIds = new Set(productIds);
+  const active = offers
+    .filter((offer) => offer.status === "active")
+    .slice()
+    .sort(
+      (left, right) =>
+        left.priority - right.priority || left.id.localeCompare(right.id),
+    );
+
+  const winner = active.find(
+    (offer) =>
+      showsOn(offer, placement) &&
+      offer.triggerIds.some((id) => cartIds.has(id)),
+  );
+  if (!winner) return null;
+
+  const excluded = new Set(winner.excludedIds);
+  const candidates = orderCandidates(
+    winner,
+    winner.recommend.filter(
+      (item) => !cartIds.has(item.id) && !excluded.has(item.id),
+    ),
+  );
+
+  return toSelected(winner, candidates);
 }

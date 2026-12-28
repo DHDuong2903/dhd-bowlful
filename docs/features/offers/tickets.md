@@ -96,6 +96,83 @@ Kỹ thuật: sửa lỗi phát sinh, cập nhật `docs/`, `CHANGELOG.md`.
 
 ---
 
+## O9. Editor dạng tabs (tái cấu trúc UX)
+
+Đời thường: editor không bị dài và rối khi thêm style; merchant luôn thấy xem trước.
+Xong khi: cột trái thành hai tab (Offer = Customer view + Recommend; Display = Show on + Appearance), Offer name và công tắc Active/Inactive nằm trên dải tabs (header chung, bỏ tiêu đề "Settings"), Preview sticky hiện ở cả hai tab; đủ bốn trạng thái; Save Bar chung hoạt động; lỗi validation chỉ tới đúng tab.
+Kỹ thuật:
+- VERIFY tên component tabs của Polaris web components hiện hành, khả năng gắn badge/chỉ báo lỗi lên nhãn tab. Ghi `verified.md`.
+- Di chuyển các panel hiện có vào tab, không đổi hành vi bộ chọn sản phẩm (mục 5 `ui.md`).
+- Không thêm scope. Test: chuyển tab giữ state; Save/Discard; lỗi validation ở tab ẩn.
+
+## O10. Appearance (style block, toàn Polaris)
+
+Đời thường: merchant đổi màu nút, kiểu nút, bo góc, layout, viền của khối gợi ý; xem trước ngay.
+Xong khi: sáu control theo `ui.md` mục 9.2, mặc định theo theme, Preview và storefront phản ánh đúng; lưu không có HTML tự do.
+Kỹ thuật:
+- Thêm cột token đơn giản vào `Offer` (màu, button style, corner, layout, border) — một migration tương thích ngược, có `shop_id` cascade; không PII.
+- Storefront map token sang CSS variables đã có; không chèn HTML thô (không XSS).
+- VERIFY component màu của Polaris; nếu không có dùng input màu native + ô hex, validate hex ở server.
+- Không thêm scope. Test: round-trip token, giá trị mặc định, validate hex.
+
+## O11. Show on cart page — ĐÃ IMPLEMENT (working tree)
+
+> Owner yêu cầu xử lý Show on cart page. Dùng default đã đề xuất: khớp nếu bất kỳ món trong giỏ khớp trigger; loại món đã có trong giỏ; nhiều offer theo priority. VERIFY nằm trong `verified.md`. Live trên theme Refresh của local-store: khối hiện trên cart, loại món đã trong giỏ, ẩn khi xóa món cuối. Hai theme còn lại chưa mở trong phiên này.
+
+Đời thường: khối gợi ý hiện cả trên trang giỏ hàng dựa trên các món trong giỏ.
+Xong khi: checkbox Cart page là thật; trên dev store ít nhất ba theme, khối hiện trên cart page, gợi ý loại các món đã trong giỏ, ẩn khi rỗng, thêm vào giỏ chạy đúng.
+Kỹ thuật:
+- VERIFY (ghi `verified.md`): gắn app block vào cart template/section; context Liquid cart page; lấy product/variant id trong giỏ ở JS; dùng một block với `enabled_on.templates` gồm `cart` hay block riêng.
+- Logic cart-context theo `logic.md` mục 4.1.
+- Không thêm scope (chỉ `read_products`, app proxy đã có). Test thuật toán cart-context và loại trùng.
+
+## O12. Rich text cho title (bold/italic/màu per-character + emoji) — ĐÃ IMPLEMENT
+
+> Đã làm (working tree, chưa commit). Khác spec gốc: emoji dùng picker tự viết (lưới nhỏ) thay cho `emoji-mart`; `extension-text-style` v3 đã kèm cả `Color` và `FontSize`; giới hạn title 60. Nhãn đổi thành **Title upsell**, chuyển vào Appearance cùng editor **Add button** (không emoji, tối đa 24 ký tự, cột `button_rich`/`button_text`). Font size px qua `s-menu`; màu qua swatch + popover (hex nằm dưới picker); đã bỏ năm hàng màu Appearance. Chi tiết `verified.md` mục O12, `ui.md` mục 9.4. Test: `test/title-runs.test.ts`.
+
+Đời thường: merchant tô đậm, in nghiêng, đổi màu từng ký tự trong "Title customers see", chèn emoji (store thú cưng nên cần sự dễ thương).
+Xong khi: editor title trong tab Display cho phép bold/italic/màu theo vùng chọn và emoji; Preview + storefront render đúng; offer cũ (title chuỗi thường) vẫn hiển thị bình thường.
+Kỹ thuật:
+- Thư viện: **TipTap** (ProseMirror, MIT) — `@tiptap/react`, extensions tối thiểu `Document/Paragraph/Text`, `Bold`, `Italic`, `TextStyle` + `Color`. Emoji chèn như ký tự Unicode qua một picker nhẹ (ví dụ `emoji-mart`); emoji là text thường nên không cần mark riêng.
+- **Model lưu an toàn — runs**: `[{ text: string, bold?: boolean, italic?: boolean, color?: string }]`. KHÔNG lưu/định dạng HTML thô. `color` validate hex (dùng lại regex ở `offer-style`). Giới hạn tổng độ dài text (ví dụ 120). Hàm `parseTitleRuns` sanitize ở server.
+- **Schema**: thêm cột `titleRich Json @default("[]")` vào `Offer` (một migration backward-compatible, có `shop_id` cascade sẵn). Giữ cột `title` chuỗi thường: khi Save, derive `title` = nối `text` của các run (dùng cho danh sách Offers, breadcrumb, a11y, và fallback). `titleRich` rỗng → render `title` thường.
+- **Admin UI**: thay `s-text-field` title trong tab Display bằng editor TipTap nhỏ + toolbar (Bold, Italic, color, emoji), label "Title customers see". Đủ bốn trạng thái; dùng được bàn phím; picker emoji trợ năng.
+- **Preview + storefront**: render runs bằng `createElement` + `textContent` + `<strong>`/`<em>`/`span.style.color` (tuyệt đối không `innerHTML`) → zero XSS. `serveOffer` thêm `titleRuns`; `offers.js` thêm helper `renderRuns` (giữ bundle < 10KB). Preview (`OfferPreview`) render từ runs.
+- VERIFY (ghi `verified.md`): TipTap tương thích React 19; kích thước bundle admin; license + size của picker emoji; xác nhận runs render an toàn.
+- Không thêm scope Shopify. Test: `parseTitleRuns` (giữ bold/italic, validate màu, bỏ field sai, giới hạn độ dài), derive plain title, render runs.
+
+---
+
+## O13. Show on cart drawer — đã implement
+
+> Owner chốt 2026-12-24: checkbox **Cart drawer** riêng, không đi cùng Cart page. Vị trí trên cùng footer drawer. Theme không có drawer thì bỏ qua. Owner nói `implement O13` cùng ngày.
+
+Đời thường: merchant bật Cart drawer thì khối gợi ý hiện trong giỏ trượt, dựa trên các món trong giỏ.
+Xong khi: checkbox Cart drawer là thật và độc lập với Cart page; trên theme có drawer, khối hiện trên cùng footer drawer; loại món đã trong giỏ; ẩn khi giỏ rỗng; theme không drawer thì không lỗi.
+Kỹ thuật:
+- `placements` thêm `cart_drawer`. Offer mới không gồm giá trị này.
+- Proxy `placement=cart_drawer&product_ids=`. Logic `logic.md` mục 4.2.
+- App embed trên mọi template; JS chèn vào footer drawer. Không thêm app block drawer vì Dawn cart drawer không hỗ trợ `@app`.
+- Không thêm scope. Test parse placements, chọn offer theo `cart_drawer`, bỏ qua khi không có drawer.
+- VERIFY lại selector footer drawer trên Refresh và Dawn trước khi code phần gắn vị trí; ghi `verified.md`.
+
+---
+
+## O14. Discount upsell cho sản phẩm Recommend — đã implement
+
+> Owner chốt 2026-12-28: duyệt `write_discounts`; một mức chung cho cả offer, phần trăm hoặc số tiền; chỉ áp dụng khi khách bấm Add trong khối upsell; card hiện giá gạch ngang và giá sau giảm. Owner nói `implement O14` cùng ngày.
+
+Đời thường: merchant đặt một mức giảm cho sản phẩm Recommend. Khách thấy giá sau giảm trên card. Giảm giá chỉ vào giỏ khi khách thêm từ khối upsell.
+Xong khi: offer lưu được None / Percentage / Amount; preview và storefront hiện đúng giá; Add từ khối upsell được giảm trong giỏ và checkout; thêm cùng sản phẩm từ trang sản phẩm thì không giảm; offer tắt hoặc tắt discount thì không còn giảm.
+Kỹ thuật:
+- Cột `discountType`, `discountValue` trên `Offer`.
+- Scope `write_discounts`. Discount Function + một automatic app discount. Metafield chứa offer id, loại giảm, mức giảm, và product id Recommend.
+- Storefront gửi `properties._bowlful_offer`. Function kiểm tra lại sản phẩm thuộc Recommend.
+- Test validation mức giảm, payload proxy, và Function bỏ qua dòng không có property hoặc sản phẩm ngoài Recommend.
+- VERIFY metafield discount, line attribute trong Function, và đơn vị percentage trước khi code.
+
+---
+
 ## Sau v1 (chưa lên kế hoạch chi tiết)
 
-Upsell (cùng khuôn Offers, thêm bộ lọc "giá cao hơn món đang xem"), vị trí trang giỏ hàng, trang cảm ơn, post-purchase (extension riêng, cần xin quyền), epic E1, công thức dựng sẵn theo ngành hàng.
+Upsell (cùng khuôn Offers, thêm bộ lọc "giá cao hơn món đang xem"), trang cảm ơn, post-purchase (extension riêng, cần xin quyền), epic E1, công thức dựng sẵn theo ngành hàng.

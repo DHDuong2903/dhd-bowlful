@@ -4,9 +4,14 @@ import { isModuleEnabled } from "../../modules.server";
 import { unauthenticated } from "../../shopify.server";
 import { numericResourceId } from "../model/search-query";
 import {
+  selectOfferForCart,
   selectOfferForProduct,
+  type SelectableOffer,
   type SelectedOffer,
 } from "../engine/offer-selection";
+import { parsePlacements } from "../model/offer-form";
+import { parseOfferStyle } from "../model/offer-style";
+import { parseButtonRuns, parseTitleRuns } from "../model/title-runs";
 import { refreshOfferMembers } from "./offers.server";
 
 const STALE_MS = 30 * 60 * 1000;
@@ -27,6 +32,20 @@ function stringArray(value: unknown): string[] {
 export function parseProductId(value: string | null): string | null {
   if (!value) return null;
   return numericResourceId(value);
+}
+
+export function parseProductIds(value: string | null): string[] {
+  if (!value) return [];
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const part of value.split(",")) {
+    const id = numericResourceId(part);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    ids.push(id);
+    if (ids.length >= 100) break;
+  }
+  return ids;
 }
 
 export async function markActiveOffersDirty(shopDomain: string) {
@@ -56,19 +75,16 @@ export async function refreshOffersInBackground(
   }
 }
 
-export async function serveOffer(
+async function loadSelectableOffers(
   shopDomain: string,
-  productId: string,
-): Promise<SelectedOffer | { offerId: null }> {
-  if (!(await isModuleEnabled(shopDomain, "offers"))) {
-    return { offerId: null };
-  }
+): Promise<SelectableOffer[] | null> {
+  if (!(await isModuleEnabled(shopDomain, "offers"))) return null;
 
   const shop = await db.shop.findUnique({
     where: { domain: shopDomain },
     select: { id: true },
   });
-  if (!shop) return { offerId: null };
+  if (!shop) return null;
 
   const offers = await db.offer.findMany({
     where: { shopId: shop.id, status: "active" },
@@ -90,34 +106,76 @@ export async function serveOffer(
     void refreshOffersInBackground(shopDomain, shop.id, refreshIds);
   }
 
-  const selected = selectOfferForProduct(
-    offers.map((offer) => ({
-      id: offer.id,
-      status: offer.status,
-      priority: offer.priority,
-      title: offer.title,
-      limit: offer.limit,
-      skipInCart: offer.skipInCart,
-      orderMode: offer.orderMode,
-      order: stringArray(offer.order),
-      excludedIds: stringArray(offer.excludedIds),
-      triggerIds: offer.members
-        .filter((member) => member.side === "trigger")
-        .map((member) => member.productId),
-      recommend: offer.members
-        .filter((member) => member.side === "recommend")
-        .map((member) => ({
-          id: member.productId,
-          handle: member.handle ?? "",
-        }))
-        .sort((left, right) =>
-          left.id.localeCompare(right.id, undefined, { numeric: true }),
-        ),
-    })),
-    productId,
-  );
+  return offers.map((offer) => ({
+    id: offer.id,
+    status: offer.status,
+    priority: offer.priority,
+    title: offer.title,
+    titleRuns: parseTitleRuns(offer.titleRich),
+    buttonText: offer.buttonText,
+    buttonRuns: parseButtonRuns(offer.buttonRich),
+    limit: offer.limit,
+    skipInCart: offer.skipInCart,
+    orderMode: offer.orderMode,
+    order: stringArray(offer.order),
+    excludedIds: stringArray(offer.excludedIds),
+    placements: parsePlacements(offer.placements),
+    discountType:
+      offer.discountType === "percent" || offer.discountType === "amount"
+        ? offer.discountType
+        : "none",
+    discountValue: offer.discountValue,
+    style: parseOfferStyle(offer.style),
+    triggerIds: offer.members
+      .filter((member) => member.side === "trigger")
+      .map((member) => member.productId),
+    recommend: offer.members
+      .filter((member) => member.side === "recommend")
+      .map((member) => ({
+        id: member.productId,
+        handle: member.handle ?? "",
+      }))
+      .sort((left, right) =>
+        left.id.localeCompare(right.id, undefined, { numeric: true }),
+      ),
+  }));
+}
 
-  return selected ?? { offerId: null };
+export async function serveOffer(
+  shopDomain: string,
+  productId: string,
+): Promise<SelectedOffer | { offerId: null }> {
+  const offers = await loadSelectableOffers(shopDomain);
+  if (!offers) return { offerId: null };
+  return withShopCurrency(
+    shopDomain,
+    selectOfferForProduct(offers, productId) ?? { offerId: null },
+  );
+}
+
+export async function serveCartOffer(
+  shopDomain: string,
+  productIds: string[],
+  placement: "cart_page" | "cart_drawer" = "cart_page",
+): Promise<SelectedOffer | { offerId: null }> {
+  const offers = await loadSelectableOffers(shopDomain);
+  if (!offers) return { offerId: null };
+  return withShopCurrency(
+    shopDomain,
+    selectOfferForCart(offers, productIds, placement) ?? { offerId: null },
+  );
+}
+
+async function withShopCurrency<T extends { offerId: string | null }>(
+  shopDomain: string,
+  payload: T,
+): Promise<T> {
+  if (!payload.offerId || !("discountType" in payload)) return payload;
+  const shop = await db.shop.findUnique({
+    where: { domain: shopDomain },
+    select: { currencyCode: true },
+  });
+  return { ...payload, shopCurrency: shop?.currencyCode ?? null };
 }
 
 export function resetEventRateLimit() {

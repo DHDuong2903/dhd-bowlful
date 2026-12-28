@@ -1,12 +1,20 @@
 {% liquid
-  assign product_id = product.id
   assign design_mode = request.design_mode
+  assign cart_page = false
+  if request.page_type == "cart"
+    assign cart_page = true
+  endif
 %}
 
+<script src="{{ 'bowlful-price.js' | asset_url }}" defer></script>
 <div
   class="bf-offers"
   data-bf-offers
-  data-product-id="{{ product_id }}"
+  {% if cart_page %}
+    data-bf-page="cart"
+  {% else %}
+    data-product-id="{{ product.id }}"
+  {% endif %}
   data-root-url="{{ routes.root_url }}"
   data-design-mode="{% if design_mode %}true{% else %}false{% endif %}"
   {% unless design_mode %}hidden{% endunless %}
@@ -30,13 +38,13 @@
 
 {% schema %}
 {
-  "name": "Offers",
+  "name": "Upsell block",
   "target": "content",
   "enabled_on": {
-    "templates": ["product"]
+    "templates": ["product", "cart"]
   },
-  "javascript": "offers.js",
-  "stylesheet": "offers.css",
+  "javascript": "bowlful.js",
+  "stylesheet": "bowlful.css",
   "settings": []
 }
 {% endschema %}

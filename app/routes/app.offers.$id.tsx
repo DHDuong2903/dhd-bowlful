@@ -37,7 +37,8 @@ import {
   APP_ERROR,
   PRODUCT_ERROR,
   VARIANT_ERROR,
-  themeEditorUrl,
+  parsePlacements,
+  themeBlockUrls,
   validateOfferInput,
   type OfferInput,
 } from "../offers/model/offer-form";
@@ -49,8 +50,21 @@ import {
 } from "../offers/components/OfferStatus";
 import { OfferBlock } from "../offers/components/OfferBlock";
 import { OfferPreview } from "../offers/components/OfferPreview";
+import { PlacementSettings } from "../offers/components/PlacementSettings";
+import { DiscountSettings } from "../offers/components/DiscountSettings";
 import { fieldChecked, fieldValue } from "../offers/components/field";
+import { parseDiscountType } from "../offers/model/offer-discount";
+import { loadShopCurrency } from "../offers/server/discount-sync.server";
 import type { SelectorSuggestions } from "../offers/engine/selector-engine";
+import { STYLE_DEFAULTS, type OfferStyle } from "../offers/model/offer-style";
+import { TitleEditor } from "../offers/components/TitleEditor";
+import {
+  BUTTON_DEFAULT_SIZE,
+  BUTTON_MAX_LENGTH,
+  DEFAULT_BUTTON_TEXT,
+  runsToPlainText,
+  type TitleRun,
+} from "../offers/model/title-runs";
 
 const SAVE_BAR_ID = "offer-editor-save-bar";
 
@@ -65,7 +79,14 @@ type EditorOffer = {
   excludedIds: string[];
   limit: number;
   skipInCart: boolean;
+  discountType: "none" | "percent" | "amount";
+  discountValue: string;
+  placements: string[];
   title: string;
+  titleRich: TitleRun[];
+  buttonText: string;
+  buttonRich: TitleRun[];
+  style: OfferStyle;
   firstViewAt: string | null;
   membersDirty: boolean;
 };
@@ -82,7 +103,13 @@ function offerFormInput(offer: EditorOffer): OfferInput {
     excludedIds: offer.excludedIds,
     limit: offer.limit,
     skipInCart: offer.skipInCart,
-    placements: ["product_page"],
+    discountType: offer.discountType,
+    discountValue: offer.discountValue,
+    placements: offer.placements,
+    style: offer.style,
+    titleRich: offer.titleRich,
+    buttonText: offer.buttonText,
+    buttonRich: offer.buttonRich,
   };
 }
 
@@ -98,7 +125,14 @@ function defaultOffer(): EditorOffer {
     excludedIds: [],
     limit: 4,
     skipInCart: true,
+    discountType: "none",
+    discountValue: "",
+    placements: ["product_page"],
     title: "You might also need",
+    titleRich: [{ text: "You might also need" }],
+    buttonText: DEFAULT_BUTTON_TEXT,
+    buttonRich: [{ text: DEFAULT_BUTTON_TEXT }],
+    style: {},
     firstViewAt: null,
     membersDirty: false,
   };
@@ -127,13 +161,23 @@ function readInput(form: FormData): OfferInput {
     excludedIds: (readJson(form, "excludedIds", []) as string[]) ?? [],
     limit: limitValue.trim() === "" ? Number.NaN : Number(limitValue),
     skipInCart: form.get("skipInCart") === "true",
-    placements: ["product_page"],
+    discountType: parseDiscountType(form.get("discountType")),
+    discountValue: String(form.get("discountValue") ?? ""),
+    placements: parsePlacements(readJson(form, "placements", ["product_page"])),
+    style: (readJson(form, "style", {}) as OfferStyle) ?? {},
+    titleRich: (readJson(form, "titleRich", []) as TitleRun[]) ?? [],
+    buttonText: String(form.get("buttonText") ?? DEFAULT_BUTTON_TEXT),
+    buttonRich: (readJson(form, "buttonRich", []) as TitleRun[]) ?? [],
   };
 }
 
 export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   const { session, admin } = await authenticate.admin(request);
   const shop = await shopForDomain(session.shop);
+  const currencyRequest = loadShopCurrency(admin).catch((error: unknown) => {
+    console.error(error);
+    return null;
+  });
   let suggestions: SelectorSuggestions | null = null;
   let suggestionError: string | null = null;
   try {
@@ -141,8 +185,9 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   } catch {
     suggestionError = PRODUCT_ERROR;
   }
+  const currencyCode = (await currencyRequest) ?? shop.currencyCode;
 
-  const editorUrl = themeEditorUrl(
+  const editorUrls = themeBlockUrls(
     session.shop,
     process.env.SHOPIFY_API_KEY || "",
   );
@@ -152,7 +197,8 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
       offer: defaultOffer(),
       suggestions,
       suggestionError,
-      themeEditorUrl: editorUrl,
+      currencyCode,
+      themeBlockUrls: editorUrls,
       orderProducts: [] as ProductCard[],
     };
   }
@@ -184,13 +230,29 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
       excludedIds: offer.excludedIds,
       limit: offer.limit,
       skipInCart: offer.skipInCart,
+      discountType: offer.discountType,
+      discountValue: offer.discountValue,
+      placements: offer.placements,
       title: offer.title,
+      titleRich:
+        offer.titleRich.length > 0
+          ? offer.titleRich
+          : offer.title
+            ? [{ text: offer.title }]
+            : [],
+      buttonText: offer.buttonText || DEFAULT_BUTTON_TEXT,
+      buttonRich:
+        offer.buttonRich.length > 0
+          ? offer.buttonRich
+          : [{ text: offer.buttonText || DEFAULT_BUTTON_TEXT }],
+      style: offer.style,
       firstViewAt: offer.firstViewAt,
       membersDirty: offer.membersDirty,
     } satisfies EditorOffer,
     suggestions,
     suggestionError,
-    themeEditorUrl: editorUrl,
+    currencyCode,
+    themeBlockUrls: editorUrls,
     orderProducts: await withProductDetails(admin, recommendMembers).catch(
       () => [],
     ),
@@ -298,13 +360,20 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
       if (enabled) {
         const ready = await enumerateForToggle(admin, shop.id, id);
         if (!ready.ok) return ready;
-        await setOfferStatus(shop.id, id, "active");
+        await setOfferStatus(shop.id, id, "active", admin);
       } else {
-        await setOfferStatus(shop.id, id, "inactive");
+        await setOfferStatus(shop.id, id, "inactive", admin);
       }
       return { ok: true as const, saved: true };
     }
-  } catch {
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.message.includes("discount") ||
+        error.message.includes("Recommend list"))
+    ) {
+      return { ok: false as const, error: error.message };
+    }
     return { ok: false as const, error: PRODUCT_ERROR };
   }
 
@@ -337,7 +406,8 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
       params.id && params.id !== "new" ? params.id : null,
       input,
     );
-  } catch {
+  } catch (error) {
+    console.error(error);
     return { ok: false as const, error: APP_ERROR };
   }
   if (!saved) return { ok: false as const, error: "Offer not found." };
@@ -351,10 +421,16 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
           "Offer saved, but its products couldn't be refreshed. Try again.",
       };
     }
-  } catch {
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
     return {
       ok: false as const,
-      error: "Offer saved, but its products couldn't be refreshed. Try again.",
+      error:
+        message ===
+          "This discount covers too many products. Narrow the Recommend list." ||
+        message.startsWith("Offer saved, but the discount")
+          ? message
+          : "Offer saved, but its products couldn't be refreshed. Try again.",
     };
   }
   return { ok: true as const, saved: true, id: saved.id };
@@ -375,6 +451,7 @@ export default function OfferEditor() {
   const toastedSave = useRef<unknown>(null);
   const [offer, setOffer] = useState<EditorOffer>(data.offer);
   const [saved, setSaved] = useState<EditorOffer>(data.offer);
+  const [tab, setTab] = useState<"offer" | "display">("offer");
   const [showValidationErrors, setShowValidationErrors] = useState(false);
   const [orderProducts, setOrderProducts] = useState(data.orderProducts);
   const [variantsByProduct, setVariantsByProduct] = useState<
@@ -540,7 +617,19 @@ export default function OfferEditor() {
   function save() {
     setShowValidationErrors(true);
     const validationErrors = validateOfferInput(offerFormInput(offer));
-    if (Object.keys(validationErrors).length > 0) return;
+    if (Object.keys(validationErrors).length > 0) {
+      if (
+        validationErrors.trigger ||
+        validationErrors.recommend ||
+        validationErrors.limit ||
+        validationErrors.discountValue
+      ) {
+        setTab("offer");
+      } else if (validationErrors.title || validationErrors.buttonText) {
+        setTab("display");
+      }
+      return;
+    }
 
     fetcher.submit(
       {
@@ -562,6 +651,13 @@ export default function OfferEditor() {
         excludedIds: JSON.stringify(offer.excludedIds),
         limit: String(offer.limit),
         skipInCart: offer.skipInCart ? "true" : "false",
+        discountType: offer.discountType,
+        discountValue: offer.discountValue,
+        placements: JSON.stringify(offer.placements),
+        style: JSON.stringify(offer.style),
+        titleRich: JSON.stringify(offer.titleRich),
+        buttonText: offer.buttonText,
+        buttonRich: JSON.stringify(offer.buttonRich),
       },
       { method: "post" },
     );
@@ -572,6 +668,13 @@ export default function OfferEditor() {
       showValidationErrors ? validateOfferInput(offerFormInput(offer)) : {},
     [offer, showValidationErrors],
   );
+  const offerTabError = Boolean(
+    errors.trigger ||
+      errors.recommend ||
+      errors.limit ||
+      errors.discountValue,
+  );
+  const displayTabError = Boolean(errors.title || errors.buttonText);
   return (
     <s-page heading={offer.name || "Create offer"}>
       <s-link
@@ -621,58 +724,76 @@ export default function OfferEditor() {
         alignItems="start"
       >
         <s-stack direction="block" gap="small-100">
-          <s-section>
-            <s-stack direction="block" gap="small-200">
-              <s-stack
-                direction="inline"
-                gap="small"
-                justifyContent="space-between"
-                alignItems="center"
+          <s-stack
+            direction="inline"
+            gap="small-100"
+            justifyContent="space-between"
+            alignItems="center"
+          >
+            <s-stack direction="inline" gap="small-100">
+              <s-button
+                variant={tab === "offer" ? "primary" : "tertiary"}
+                tone={offerTabError ? "critical" : undefined}
+                onClick={() => setTab("offer")}
               >
-                <s-heading fontSize="large">Settings</s-heading>
-                <s-switch
-                  label={offer.status === "active" ? "Active" : "Inactive"}
-                  checked={offer.status === "active"}
-                  disabled={activationBlocked && offer.status !== "active"}
-                  onChange={(event) => {
-                    const checked = fieldChecked(event);
-                    update({
-                      status: checked ? "active" : "inactive",
-                    });
-                  }}
-                />
-              </s-stack>
-              {activationBlocked && offer.status !== "active" ? (
-                <s-text>
-                  No products match yet. Check the spelling or try fewer
-                  conditions.
-                </s-text>
-              ) : null}
-              <s-text-field
-                id="offer-name"
-                label="Offer name"
-                value={offer.name}
-                maxLength={60}
-                error={errors?.name}
-                onInput={(event) => update({ name: fieldValue(event) })}
-              />
+                Offer
+              </s-button>
+              <s-button
+                variant={tab === "display" ? "primary" : "tertiary"}
+                tone={displayTabError ? "critical" : undefined}
+                onClick={() => setTab("display")}
+              >
+                Display
+              </s-button>
             </s-stack>
-          </s-section>
-
-          <OfferBlock title="When a customer views">
-            <ProductSelector
-              label="When a customer views"
-              idPrefix="trigger"
-              value={offer.trigger}
-              suggestions={data.suggestions}
-              error={errors.trigger}
-              errors={errors}
-              onCount={setTriggerCount}
-              onChange={(trigger) => update({ trigger })}
+            <s-switch
+              label={offer.status === "active" ? "Active" : "Inactive"}
+              checked={offer.status === "active"}
+              disabled={activationBlocked && offer.status !== "active"}
+              onChange={(event) => {
+                const checked = fieldChecked(event);
+                update({
+                  status: checked ? "active" : "inactive",
+                });
+              }}
             />
-          </OfferBlock>
+          </s-stack>
 
-          <OfferBlock title="Recommend">
+          <div hidden={tab !== "offer"}>
+            <s-stack direction="block" gap="small-100">
+              <s-section>
+                <s-stack direction="block" gap="small-200">
+                  <s-text-field
+                    id="offer-name"
+                    label="Offer name"
+                    value={offer.name}
+                    maxLength={60}
+                    error={errors?.name}
+                    onInput={(event) => update({ name: fieldValue(event) })}
+                  />
+                  {activationBlocked && offer.status !== "active" ? (
+                    <s-text>
+                      No products match yet. Check the spelling or try fewer
+                      conditions.
+                    </s-text>
+                  ) : null}
+                </s-stack>
+              </s-section>
+
+              <OfferBlock title="When a customer views">
+                <ProductSelector
+                  label="When a customer views"
+                  idPrefix="trigger"
+                  value={offer.trigger}
+                  suggestions={data.suggestions}
+                  error={errors.trigger}
+                  errors={errors}
+                  onCount={setTriggerCount}
+                  onChange={(trigger) => update({ trigger })}
+                />
+              </OfferBlock>
+
+              <OfferBlock title="Recommend">
             <ProductSelector
               label="Recommend"
               idPrefix="recommend"
@@ -759,50 +880,102 @@ export default function OfferEditor() {
                 })
               }
             />
-            <s-checkbox
-              label="Skip items already in the cart"
-              checked={offer.skipInCart}
-              onChange={(event) =>
-                update({
-                  skipInCart: fieldChecked(event),
-                })
-              }
-            />
-          </OfferBlock>
-
-          <OfferBlock title="Show it on">
-            <s-checkbox label="Product page" checked disabled />
-            <s-checkbox label="Cart page (coming soon)" disabled />
-            <s-text-field
-              id="offer-title"
-              label="Title customers see"
-              value={offer.title}
-              maxLength={60}
-              error={errors?.title}
-              onInput={(event) =>
-                update({
-                  title: fieldValue(event),
-                })
-              }
-            />
-            <s-stack
-              direction="inline"
-              gap="small"
-              justifyContent="space-between"
-              alignItems="center"
-            >
-              <s-button
-                variant="primary"
-                href={data.themeEditorUrl}
-                target="_top"
-              >
-                Open theme editor
-              </s-button>
-              <s-badge tone={offer.firstViewAt ? "success" : "neutral"}>
-                {offer.firstViewAt ? "Added" : "Not added"}
-              </s-badge>
+                <s-checkbox
+                  label="Skip items already in the cart"
+                  checked={offer.skipInCart}
+                  onChange={(event) =>
+                    update({
+                      skipInCart: fieldChecked(event),
+                    })
+                  }
+                />
+                <DiscountSettings
+                  type={offer.discountType}
+                  value={offer.discountValue}
+                  currencyCode={data.currencyCode}
+                  error={errors?.discountValue}
+                  onChange={update}
+                />
+              </OfferBlock>
             </s-stack>
-          </OfferBlock>
+          </div>
+
+          <div hidden={tab !== "display"}>
+            <s-stack direction="block" gap="small-100">
+              <OfferBlock title="Show it on">
+                <PlacementSettings
+                  placements={offer.placements}
+                  urls={data.themeBlockUrls}
+                  onChange={(placements) => update({ placements })}
+                />
+              </OfferBlock>
+
+              <OfferBlock
+                title="Appearance"
+                action={
+                  <s-button
+                    variant="tertiary"
+                    onClick={() =>
+                      update({
+                        title: "You might also need",
+                        titleRich: [{ text: "You might also need" }],
+                        buttonText: DEFAULT_BUTTON_TEXT,
+                        buttonRich: [{ text: DEFAULT_BUTTON_TEXT }],
+                        style: {},
+                      })
+                    }
+                  >
+                    Reset
+                  </s-button>
+                }
+              >
+                <TitleEditor
+                  label="Title upsell"
+                  value={offer.titleRich}
+                  error={errors?.title}
+                  fillColor={offer.style.backgroundColor ?? ""}
+                  fillDefault={STYLE_DEFAULTS.backgroundColor}
+                  fillLabel="Block background"
+                  onFillColor={(backgroundColor) => {
+                    const next = { ...offer.style };
+                    if (backgroundColor) next.backgroundColor = backgroundColor;
+                    else delete next.backgroundColor;
+                    update({ style: next });
+                  }}
+                  onChange={(runs) =>
+                    update({
+                      titleRich: runs,
+                      title: runsToPlainText(runs),
+                    })
+                  }
+                />
+                <TitleEditor
+                  label="Add button"
+                  showEmoji={false}
+                  defaultBold={false}
+                  maxLength={BUTTON_MAX_LENGTH}
+                  defaultSize={BUTTON_DEFAULT_SIZE}
+                  value={offer.buttonRich}
+                  error={errors?.buttonText}
+                  fillColor={offer.style.buttonBackground ?? ""}
+                  fillDefault={STYLE_DEFAULTS.buttonBackground}
+                  fillLabel="Button background"
+                  onFillColor={(buttonBackground) => {
+                    const next = { ...offer.style };
+                    if (buttonBackground) next.buttonBackground = buttonBackground;
+                    else delete next.buttonBackground;
+                    update({ style: next });
+                  }}
+                  onChange={(runs) =>
+                    update({
+                      buttonRich: runs,
+                      buttonText: runsToPlainText(runs),
+                    })
+                  }
+                />
+              </OfferBlock>
+            </s-stack>
+          </div>
         </s-stack>
 
         <div
@@ -817,10 +990,16 @@ export default function OfferEditor() {
               <s-heading>Preview</s-heading>
               <OfferPreview
                 title={offer.title}
+                titleRuns={offer.titleRich}
+                buttonText={offer.buttonText}
+                buttonRuns={offer.buttonRich}
                 products={previewCards}
+                discountType={offer.discountType}
+                discountValue={offer.discountValue}
                 variantsByProduct={variantsByProduct}
                 variantDetailsLoading={variantDetailsLoading}
                 variantDetailsError={variantDetailsError}
+                style={offer.style}
               />
             </s-stack>
           </s-section>

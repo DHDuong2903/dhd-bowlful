@@ -6,6 +6,8 @@ import {
   PRODUCT_ERROR,
   moveItem,
   offerErrorMessage,
+  parsePlacements,
+  togglePlacement,
   prioritiesFromOrder,
   validateOfferInput,
   type OfferInput,
@@ -46,10 +48,71 @@ describe("offer form validation", () => {
     expect(validateOfferInput(validInput())).toEqual({});
   });
 
+  it("rejects a percent or amount outside the allowed range", () => {
+    expect(
+      validateOfferInput(
+        validInput({ discountType: "percent", discountValue: "0" }),
+      ).discountValue,
+    ).toBe("Enter a percentage from 1 to 100.");
+    expect(
+      validateOfferInput(
+        validInput({ discountType: "amount", discountValue: "0" }),
+      ).discountValue,
+    ).toBe("Enter an amount greater than 0.");
+    expect(
+      validateOfferInput(
+        validInput({ discountType: "percent", discountValue: "15" }),
+      ),
+    ).toEqual({});
+  });
+
+  it("keeps only the placements selected by the merchant", () => {
+    expect(parsePlacements(["cart_page", "other"])).toEqual(["cart_page"]);
+    expect(parsePlacements(["cart_drawer", "cart_page"])).toEqual([
+      "cart_page",
+      "cart_drawer",
+    ]);
+    expect(parsePlacements([])).toEqual([]);
+    expect(parsePlacements(null)).toEqual(["product_page"]);
+    expect(togglePlacement(["product_page"], "product_page", false)).toEqual(
+      [],
+    );
+    expect(togglePlacement(["cart_drawer"], "product_page", true)).toEqual([
+      "product_page",
+      "cart_drawer",
+    ]);
+  });
+
+  it("toggles cart page and cart drawer independently", () => {
+    expect(togglePlacement(["product_page"], "cart_drawer", true)).toEqual([
+      "product_page",
+      "cart_drawer",
+    ]);
+    expect(
+      togglePlacement(["product_page", "cart_page"], "cart_drawer", true),
+    ).toEqual(["product_page", "cart_page", "cart_drawer"]);
+    expect(
+      togglePlacement(
+        ["product_page", "cart_page", "cart_drawer"],
+        "cart_page",
+        false,
+      ),
+    ).toEqual(["product_page", "cart_drawer"]);
+  });
+
   it("requires a name and a title", () => {
     const errors = validateOfferInput(validInput({ name: "  ", title: "" }));
     expect(errors.name).toBe("This field is required.");
     expect(errors.title).toBe("This field is required.");
+  });
+
+  it("requires button text and limits it to 24 characters", () => {
+    expect(validateOfferInput(validInput({ buttonText: "  " })).buttonText).toBe(
+      "This field is required.",
+    );
+    expect(
+      validateOfferInput(validInput({ buttonText: "b".repeat(25) })).buttonText,
+    ).toBe("Button text must be 24 characters or fewer.");
   });
 
   it("limits name and title to 60 characters", () => {

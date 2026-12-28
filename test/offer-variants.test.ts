@@ -18,6 +18,7 @@ describe("offer product variants", () => {
       expect(query).toContain("variants(first: 250)");
       return jsonResponse({
         data: {
+          shop: { currencyCode: "USD" },
           nodes: [
             {
               id: "gid://shopify/Product/101",
@@ -27,11 +28,13 @@ describe("offer product variants", () => {
                     id: "gid://shopify/ProductVariant/201",
                     title: "Small / Blue",
                     availableForSale: true,
+                    price: "12.00",
                   },
                   {
                     id: "gid://shopify/ProductVariant/202",
                     title: "Large / Blue",
                     availableForSale: false,
+                    price: "14.00",
                   },
                 ],
               },
@@ -48,8 +51,20 @@ describe("offer product variants", () => {
 
     expect(variants).toEqual({
       "101": [
-        { id: "201", title: "Small / Blue", available: true },
-        { id: "202", title: "Large / Blue", available: false },
+        {
+          id: "201",
+          title: "Small / Blue",
+          available: true,
+          priceAmount: 12,
+          currencyCode: "USD",
+        },
+        {
+          id: "202",
+          title: "Large / Blue",
+          available: false,
+          priceAmount: 14,
+          currencyCode: "USD",
+        },
       ],
     });
   });

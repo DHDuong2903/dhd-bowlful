@@ -5,7 +5,7 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
 import { listOffers, shopForDomain } from "../offers/server/offers.server";
-import { themeEditorUrl } from "../offers/model/offer-form";
+import { themeBlockUrls, themeEditorUrl } from "../offers/model/offer-form";
 import { isActiveOffersEmbed } from "../offers/model/theme-embed";
 import {
   OfferErrorState,
@@ -25,11 +25,19 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       session.shop,
       process.env.SHOPIFY_API_KEY || "",
     ),
+    productBlockUrl: themeBlockUrls(
+      session.shop,
+      process.env.SHOPIFY_API_KEY || "",
+    ).product_page.add,
   };
 };
 
 export default function AppIndex() {
-  const { added, themeEditorUrl: editorUrl } = useLoaderData<typeof loader>();
+  const {
+    added,
+    themeEditorUrl: editorUrl,
+    productBlockUrl,
+  } = useLoaderData<typeof loader>();
   const navigate = useNavigate();
   const leavingPath = useLeavingPath();
 
@@ -63,7 +71,7 @@ export default function AppIndex() {
               alignItems="center"
             >
               <s-text>Add the block to your product page</s-text>
-              <s-button variant="primary" href={editorUrl} target="_top">
+              <s-button variant="primary" href={productBlockUrl} target="_top">
                 Add the block to your product page
               </s-button>
             </s-stack>

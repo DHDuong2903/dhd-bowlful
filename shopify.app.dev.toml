@@ -7,7 +7,7 @@ embedded = true
 
 [access_scopes]
 # Minimum scopes for product access and the app proxy.
-scopes = "read_products,write_app_proxy"
+scopes = "read_products,write_app_proxy,write_discounts"
 
 [webhooks]
 api_version = "2026-10"
@@ -41,6 +41,9 @@ api_version = "2026-10"
 url = "/apps/bowlful"
 prefix = "apps"
 subpath = "bowlful"
+
+[network_access]
+allowed_sources = [ ]
 
 [auth]
 redirect_urls = [ "https://example.com/api/auth" ]

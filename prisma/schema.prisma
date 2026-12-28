@@ -39,6 +39,7 @@ model Shop {
   plan           String         @default("free")
   installedAt    DateTime       @default(now()) @map("installed_at")
   uninstalledAt  DateTime?      @map("uninstalled_at")
+  currencyCode   String?        @map("currency_code")
   createdAt      DateTime       @default(now()) @map("created_at")
   updatedAt      DateTime       @updatedAt @map("updated_at")
   modules        ModuleConfig[]
@@ -78,8 +79,14 @@ model Offer {
   excludedIds         Json             @default("[]") @map("excluded_ids")
   limit               Int              @default(4)
   skipInCart          Boolean          @default(true) @map("skip_in_cart")
+  discountType        String           @default("none") @map("discount_type")
+  discountValue       String?          @map("discount_value")
   placements          Json
+  style               Json             @default("{}")
   title               String           @default("You might also need")
+  titleRich           Json             @default("[]") @map("title_rich")
+  buttonText          String           @default("Add") @map("button_text")
+  buttonRich          Json             @default("[]") @map("button_rich")
   firstViewAt         DateTime?        @map("first_view_at")
   membersDirty        Boolean          @default(true) @map("members_dirty")
   membersRefreshedAt  DateTime?        @map("members_refreshed_at")

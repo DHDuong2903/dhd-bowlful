@@ -6,9 +6,11 @@ import { ensureShopRecord } from "../app/modules.server";
 import { refreshOfferMembers } from "../app/offers/server/offers.server";
 import {
   markActiveOffersDirty,
+  parseProductIds,
   recordOfferEvent,
   refreshOffersInBackground,
   resetEventRateLimit,
+  serveCartOffer,
   serveOffer,
 } from "../app/offers/server/offer-serve.server";
 
@@ -77,6 +79,9 @@ async function seedOffer(
     order?: string[];
     excludedIds?: string[];
     orderMode?: string;
+    placements?: string[];
+    discountType?: string;
+    discountValue?: string | null;
   },
 ) {
   return db.offer.create({
@@ -90,7 +95,9 @@ async function seedOffer(
       orderMode: data.orderMode ?? "manual",
       order: data.order ?? [],
       excludedIds: data.excludedIds ?? [],
-      placements: ["product_page"],
+      placements: data.placements ?? ["product_page"],
+      discountType: data.discountType ?? "none",
+      discountValue: data.discountValue ?? null,
       membersDirty: false,
       membersRefreshedAt: new Date(),
       members: {
@@ -146,11 +153,89 @@ describe("O4 offer serving", () => {
       limit: 4,
       skipInCart: true,
       orderMode: "manual",
+      discountType: "none",
+      discountValue: null,
     });
     expect("candidates" in payload && payload.candidates.map((item) => item.id)).toEqual([
       "22",
       "21",
     ]);
+  });
+
+  it("returns the offer discount and shop currency in the proxy payload", async () => {
+    const shop = await ensureShopRecord(testShop);
+    await db.shop.update({
+      where: { id: shop.id },
+      data: { currencyCode: "USD" },
+    });
+    const offer = await seedOffer(shop.id, {
+      name: "Discounted",
+      priority: 0,
+      discountType: "percent",
+      discountValue: "10",
+    });
+
+    const payload = await serveOffer(testShop, "10");
+    expect(payload).toMatchObject({
+      offerId: offer.id,
+      discountType: "percent",
+      discountValue: "10",
+      shopCurrency: "USD",
+    });
+  });
+
+  it("serves a cart offer only when cart placement is on", async () => {
+    const shop = await ensureShopRecord(testShop);
+    await seedOffer(shop.id, {
+      name: "Product only",
+      priority: 0,
+      placements: ["product_page"],
+    });
+    expect(await serveCartOffer(testShop, ["10"])).toEqual({ offerId: null });
+
+    const cartOffer = await seedOffer(shop.id, {
+      name: "Cart",
+      priority: 1,
+      placements: ["product_page", "cart_page"],
+      recommend: [
+        { id: "21", handle: "treats" },
+        { id: "10", handle: "food" },
+      ],
+    });
+    const payload = await serveCartOffer(testShop, ["10"]);
+    expect(payload).toMatchObject({ offerId: cartOffer.id });
+    expect(
+      "candidates" in payload && payload.candidates.map((item) => item.id),
+    ).toEqual(["21"]);
+  });
+
+  it("serves a cart drawer offer only when drawer placement is on", async () => {
+    const shop = await ensureShopRecord(testShop);
+    await seedOffer(shop.id, {
+      name: "Cart page only",
+      priority: 0,
+      placements: ["product_page", "cart_page"],
+    });
+    expect(await serveCartOffer(testShop, ["10"], "cart_drawer")).toEqual({
+      offerId: null,
+    });
+
+    const drawerOffer = await seedOffer(shop.id, {
+      name: "Drawer",
+      priority: 1,
+      placements: ["product_page", "cart_drawer"],
+      recommend: [
+        { id: "21", handle: "treats" },
+        { id: "10", handle: "food" },
+      ],
+    });
+    const payload = await serveCartOffer(testShop, ["10"], "cart_drawer");
+    expect(payload).toMatchObject({ offerId: drawerOffer.id });
+  });
+
+  it("parses unique numeric cart product ids", () => {
+    expect(parseProductIds("10, 11,10,abc")).toEqual(["10", "11"]);
+    expect(parseProductIds("")).toEqual([]);
   });
 
   it("returns null when the module is disabled", async () => {

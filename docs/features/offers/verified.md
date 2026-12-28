@@ -293,3 +293,115 @@ Ngày: 2026-12-13
 Nguồn: https://shopify.dev/docs/api/app-home/latest/apis/authentication-and-data/user-api, https://shopify.dev/docs/api/app-home/latest/apis/authentication-and-data/app-api, và https://shopify.dev/docs/api/admin-graphql/latest/objects/StaffMember
 
 Kết quả: App Bridge `shopify.user()` trên Shopify Admin không trả tên merchant; kết quả chỉ có `accountAccess` và `locale`. GraphQL `StaffMember` có `name`, nhưng yêu cầu `read_users`; Shopify giới hạn scope này cho finance embedded app hoặc store Shopify Plus/Advanced và cần Shopify Support bật. `shopify.app.extensions()` trả activations của theme app extension; tài liệu xác nhận dữ liệu này chỉ lấy từ published theme và không cần thêm scope. Embed được nhận diện bằng handle `offers-embed`, target `body`, với status `active` tương ứng "On". Chỉ xác minh qua tài liệu Shopify; chưa mở app trên dev store để xác nhận response runtime.
+
+## O12. Rich text title bằng TipTap
+
+Ngày: 2026-12-23
+
+Nguồn: https://tiptap.dev/docs/editor/getting-started/install/react, https://www.npmjs.com/package/@tiptap/react, https://tiptap.dev/docs/editor/extensions/marks/text-style, https://tiptap.dev/docs/editor/extensions/marks/color
+
+Kết quả: Dùng TipTap v3 (ProseMirror) cho ô "Title upsell" và ô "Add button" (button không emoji; `parseButtonRuns` strip `\p{Extended_Pictographic}` và cap 24). Deps cài ở workspace root: `@tiptap/react`, `@tiptap/pm`, `@tiptap/starter-kit`, `@tiptap/extension-text-style`, `@tiptap/extension-color` (đều `^3.35.3`, MIT, hỗ trợ React 19). TipTap là **headless — không có component toolbar dựng sẵn**; mình tự dựng toolbar bằng Polaris web components.
+
+`StarterKit` **không** gồm `textStyle`; `@tiptap/extension-text-style` v3 export `TextStyle`, `Color`, **`FontSize`** (và BackgroundColor/FontFamily/LineHeight) dưới dạng named exports — không cần extension-color/font-size riêng. `FontSize` thêm command `setFontSize`/`unsetFontSize` và lưu trên mark `textStyle` attr `fontSize`. SSR: phải đặt `immediatelyRender: false` trong `useEditor` để tránh hydration mismatch.
+
+Toolbar dùng Polaris: nút Bold/Italic là `s-button` với icon chuẩn `text-bold`/`text-italic`. Font size dùng `s-button` + `s-menu` (`commandFor`) liệt kê px `12/14/16/18/20/24/28/32` — không `s-select`. Màu dùng swatch `s-button` mở `s-popover`: `s-color-picker` (`change` trả hex) rồi `s-text-field` hex bên dưới. Tài liệu Color picker: https://shopify.dev/docs/api/app-home/v2.0/web-components/forms/color-picker ; Popover: https://shopify.dev/docs/api/app-home/v2.0/web-components/overlays/popover ; Menu: https://shopify.dev/docs/api/app-home/latest/web-components/actions/menu. Swatch luôn hiện màu default khi chưa chọn (`#303030` chữ, `#ffffff` nền). Fill Title upsell ghi `style.backgroundColor`; Add button ghi `style.buttonBackground`.
+
+Title **không lưu HTML**: ProseMirror doc được convert sang model "runs" an toàn `{ text, bold?, italic?, color?, size?, custom? }` (`docToRuns`), server sanitize qua `parseTitleRuns` (chỉ giữ bold/italic/custom true + color hex + size trong allowlist `["12px","14px","16px","18px","20px","24px","28px","32px"]`, cap 60 ký tự). `custom` đánh dấu chữ đã chỉnh lúc bôi đen; toolbar khi không selection bỏ qua các run đó. Preview/storefront bỏ qua `custom`. và cả preview (React, không `innerHTML`) lẫn storefront (`offers.js`, dùng `createTextNode`/`textContent` + `style.color`/`style.fontSize`) dựng lại từ runs → không có bề mặt XSS (size chỉ nhận giá trị allowlist nên gán thẳng vào `style.fontSize` an toàn). Plain `title` vẫn được derive từ runs (`runsToPlainText`) để giữ validation cũ và fallback. Nút Add trên preview và storefront wrap chữ dài trong card (`overflow-wrap: anywhere`). Save offer trước đó fail vì process `shopify app dev` giữ PrismaClient tạo trước `prisma generate` nên không nhận `buttonText`/`buttonRich`; cần restart dev sau generate.
+
+## O10. Color field của Polaris App Home
+
+Ngày: 2026-12-23
+
+Nguồn: https://shopify.dev/docs/api/app-home/latest/web-components/forms/color-field, https://shopify.dev/docs/apps/build/app-home/migrate-from-polaris-react/color-picker
+
+Kết quả (cập nhật 2026-12-24): năm hàng `s-color-field` trong Appearance đã bỏ. Style còn `backgroundColor` và `buttonBackground`, chọn trên toolbar Title upsell / Add button. Map `--bf-bg` / `--bf-btn-bg`. Default swatch `#ffffff` không lưu vào DB khi merchant chưa chọn. Product card CSS fallback `#ffffff` (trước đó `transparent`). Nền cả khối CSS fallback cũng `#ffffff` (trước đó `transparent`). Nút Reset trên heading Appearance đưa title/button/style về default. `parseOfferStyle` bỏ `textColor`, `cardBackground`, `buttonTextColor` nếu còn trong JSON cũ.
+
+## O11. Show on cart page
+
+Ngày: 2026-12-24
+
+### App block trên cart template
+
+Nguồn: https://shopify.dev/docs/storefronts/themes/architecture/blocks/app-blocks, https://shopify.dev/docs/storefronts/themes/architecture/templates/json-templates, https://shopify.dev/docs/storefronts/themes/architecture/templates/cart, https://shopify.dev/docs/apps/build/online-store/theme-app-extensions/configuration
+
+Kết quả: JSON templates hỗ trợ mọi template type trừ gift_card và các file agent. `cart` là template hợp lệ, render `/cart`. App block gắn vào section hỗ trợ `@app`, hoặc merchant thêm block vào Apps wrapper trên JSON template. `enabled_on.templates` giới hạn template. Một block `Offers` dùng `enabled_on.templates: ["product", "cart"]`; không cần block riêng. App embed dùng cùng danh sách template.
+
+### Context Liquid cart page
+
+Nguồn: https://shopify.dev/docs/api/liquid/objects/cart, https://shopify.dev/docs/api/liquid/objects/line_item, https://shopify.dev/docs/api/liquid/objects/request
+
+Kết quả: `request.page_type` gồm `cart`. Object `cart` có `items` (mảng `line_item`), `item_count`, `empty?`. Mỗi `line_item` có `product_id`. Trên cart page không có object `product` của trang sản phẩm, nên block không đọc `product.id`. Block cart chỉ gắn `data-bf-page="cart"`; JS lấy danh sách product id từ Ajax cart.
+
+### Lấy product id trong giỏ ở storefront JS
+
+Nguồn: https://shopify.dev/docs/api/ajax/reference/cart, https://shopify.dev/docs/api/ajax
+
+Kết quả: `GET /{locale}/cart.js` trả `items`, mỗi item có `product_id`. Request dùng `window.Shopify.routes.root`. Form cart theo tài liệu cart template có `action="{{ routes.cart_url }}"`. Theme Refresh trên local-store có form `/cart` trong cart drawer và form chính; embed cart chỉ chèn sau `main form[action*='/cart']` hoặc `#MainContent form[action*='/cart']`. Refresh đổi số lượng/xóa món bằng Ajax, không full reload; JS đọc lại `cart.js` sau `/cart/change`, `/cart/update`, `/cart/add` hoặc request `section_id`.
+
+### Deep link Theme Editor
+
+Nguồn: https://shopify.dev/docs/apps/build/online-store/theme-app-extensions/configuration
+
+Kết quả: deep link app block nhận `{template}` của JSON template, gồm cart nếu theme có `cart.json`. Deep link app embed chỉ liệt kê `product`, `collection`, `article`, `blog`. Nút Open theme editor giữ template `product`. Merchant thêm block Offers trên cart template trong Theme Editor.
+
+`validate.mjs` của skill Liquid không chạy được trong môi trường này vì thiếu `@shopify/theme-check-common`. Fallback `pnpm exec shopify theme check --path extensions/offers-block`. Live Refresh local-store (2026-12-24): cart có Chew Toy thì khối hiện dưới line items, nền trắng, không gợi ý lại Chew Toy. Xóa món cuối bằng icon thùng rác (theme cập nhật Ajax, không full reload): sau khoảng 2 giây khối biến mất, trang còn "Your cart is empty". Giỏ trống khi tải lại `/cart` cũng không hiện khối.
+
+### Cart drawer (chưa implement, 2026-12-24)
+
+Nguồn: https://shopify.dev/docs/storefronts/themes/architecture/blocks/app-blocks, https://shopify.dev/docs/apps/build/online-store/theme-app-extensions/configuration, https://github.com/Shopify/dawn/blob/main/sections/cart-drawer.liquid, https://github.com/Shopify/dawn/blob/main/sections/main-cart-footer.liquid
+
+Kết quả: App block chỉ gắn được vào section JSON template hoặc section hỗ trợ `@app`. Dawn `main-cart-footer` (cart page) có `@app`. Dawn `sections/cart-drawer.liquid` không có schema, chỉ `{%- render 'cart-drawer' -%}` — merchant không thêm app block vào drawer. App embed `target: body` inject trước `</body>` và có thể giới hạn `enabled_on.templates`. Embed hiện tại chỉ `product` và `cart`, nên trang collection/home không có embed; drawer vẫn mở được từ các trang đó. Muốn hiện offer trong drawer phải dùng embed + JS chèn vào footer drawer, bật embed trên mọi template có drawer, và gắn lại sau khi theme replace HTML drawer.
+
+### O13. Cart drawer footer selector (2026-12-24)
+
+Nguồn: Dawn `snippets/cart-drawer.liquid` tải từ https://raw.githubusercontent.com/Shopify/dawn/main/snippets/cart-drawer.liquid; live Refresh trên `local-store-brl3nsp2.myshopify.com` (drawer mở trên trang Aquarium Heater 50 W); Shopify section schema `enabled_on.templates` nhận `["*"]` tại https://shopify.dev/docs/storefronts/themes/architecture/sections/section-schema
+
+Kết quả: Dawn footer là `<div class="drawer__footer">` chứa note tùy chọn rồi `<div class="cart-drawer__footer">` với totals và checkout. Live Refresh cùng hai class: console trả `DIV.drawer__footer | DIV.cart-drawer__footer`; `.cart-drawer__footer` nằm trong `.drawer__footer`, con trực tiếp là `DIV.totals` rồi tax note. Gắn khối làm con đầu của `.drawer__footer` đặt offer trên cùng footer, phía trên estimated total và Checkout. Theme không có hai node đó thì JS bỏ qua. Embed drawer cần `enabled_on.templates: ["*"]` vì drawer mở từ Home/Catalog/Product.
+
+## O13. Show on cart drawer
+
+Ngày: 2026-12-24
+
+Nguồn: live Refresh `local-store-brl3nsp2.myshopify.com`; Dawn `snippets/cart-drawer.liquid`; https://shopify.dev/docs/storefronts/themes/architecture/sections/section-schema
+
+Kết quả VERIFY selector: xem mục O11 Cart drawer footer selector. JS gắn clone vào đầu `.drawer__footer`, dự phòng `.cart-drawer__footer`. Không có hai node đó thì bỏ qua.
+
+Live Refresh local-store (2026-12-24), offer test123 bật Cart drawer: drawer trên product page và Home hiện khối trên cùng footer, phía trên Estimated total; không gợi ý lại Aquarium Heater đang trong giỏ. Xóa món cuối: drawer còn "Your cart is empty", không còn khối. Thêm lại bằng Add to cart: drawer mở lại và khối hiện. Trên `/cart`, khối cart page vẫn hiện dưới line items; mở drawer thì khối drawer cũng hiện. Dawn chưa mở live; selector lấy từ source snippet.
+
+## O9. Component tabs của Polaris App Home
+
+Ngày: 2026-12-23
+
+Nguồn: https://shopify.dev/docs/api/app-home/latest/web-components
+
+Kết quả: Thư viện Polaris App Home web components **không có component tabs** (không `s-tabs`). Danh sách Layout and structure chỉ có Box, Divider, Grid, Ordered/Unordered list, Page, Query container, Section, Stack, Table. Vì vậy editor dựng "tabs" bằng `s-button-group gap="none"` với hai nút Offer/Display (nút đang chọn dùng `variant="primary"`, nút kia `secondary`; nút có lỗi validation đổi `tone="critical"`), nội dung mỗi tab bọc trong `<div hidden={...}>` để giữ nguyên state/effect của ProductSelector khi chuyển tab. Tiện thể xác nhận cho O10: Polaris **có** `Color field` và `Color picker` (mục Forms), dùng được cho phần Appearance sau này.
+
+## Khai báo network access (`[network_access]`)
+
+Ngày: 2026-12-23
+
+Nguồn: https://shopify.dev/docs/apps/build/security/storefront/declare-network-access và https://shopify.dev/docs/apps/build/cli-for-apps/app-configuration
+
+Kết quả: Từ 2026-12-08, app chạy code trên online store (theme app extension/app embed hoặc app proxy) bắt buộc khai báo `allowed_sources` trong section `[network_access]` của `shopify.app.toml`. `allowed_sources` là mảng các origin HTTPS/WSS bên ngoài mà code storefront tải về hoặc gửi request tới. Shopify tự phục vụ file trong `assets/` và trang app proxy phục vụ từ chính domain store, nên không liệt kê. Code storefront của app chỉ gọi cùng domain store (app proxy `/apps/bowlful/*`, `/products/*.js`, `/cart.js`, `/cart/add.js`), không có server bên ngoài, nên khai báo `allowed_sources = [ ]` (list rỗng vẫn tính là một khai báo hợp lệ). Đã thêm `[network_access]` vào cả ba file toml (base/dev/production). `shopify app dev` đã chạy qua và báo "dev preview is ready" không còn lỗi.
+
+## Manual blocks và cart drawer nhiều theme (2026-12-28)
+
+Nguồn: https://shopify.dev/docs/api/app-home/latest/apis/authentication-and-data/app-api, https://shopify.dev/docs/apps/build/online-store/theme-app-extensions/configuration, https://github.com/Shopify/dawn/blob/main/snippets/cart-drawer.liquid, https://github.com/Shopify/horizon/blob/main/snippets/cart-drawer.liquid, https://github.com/Shopify/Timber/blob/master/snippets/ajax-cart-template.liquid
+
+Kết quả: `shopify.app.extensions()` trả vị trí của từng theme app block trên published theme, ví dụ `template--product.custom/main/my_app_product_rating_GPzUYy`, không cần thêm scope. Deep link `addAppBlockId` thêm app block vào JSON template product hoặc cart; mở template không kèm `addAppBlockId` để sửa block đã có. Dawn đặt footer drawer trong `.drawer__footer`; Horizon đặt trong `#cart-drawer .cart-drawer__summary` (flex column, align-items center); Timber dùng `.ajaxcart__footer`. Đối chiếu thêm danh sách selector drawer của nhiều theme trong dự án snap-cart-drawer trên máy. JS tách phần nhận diện drawer sang `bowlful-cart-drawer.js` để mỗi file dưới 10 KB.
+
+## O14. Discount upsell
+
+Ngày: 2026-12-28
+API đối chiếu: Admin GraphQL `2026-07`/`2026-10`, Discount Function `2026-10`.
+
+Nguồn: https://shopify.dev/docs/api/usage/access-scopes, https://shopify.dev/docs/api/admin-graphql/2026-07/mutations/discountAutomaticAppCreate, https://shopify.dev/docs/api/admin-graphql/2026-07/mutations/discountAutomaticAppUpdate, https://shopify.dev/docs/api/admin-graphql/2026-07/mutations/discountAutomaticDeactivate, https://shopify.dev/docs/api/admin-graphql/2026-07/mutations/discountAutomaticActivate, https://shopify.dev/docs/api/functions/2026-10/discount, https://shopify.dev/docs/api/functions/2026-10, https://shopify.dev/docs/apps/build/discounts/build-discount-function, https://shopify.dev/docs/api/ajax/reference/cart
+
+Kết quả:
+- `write_discounts` bắt buộc để tạo và sửa automatic app discount. Scope này cũng cho đọc `discountNodes`.
+- `discountAutomaticAppCreate` nhận `functionHandle`, `discountClasses: [PRODUCT]`, `startsAt`, và metafield JSON. Handle function là `bowlful-discount`.
+- Function đọc line property bằng `attribute(key: "_bowlful_offer")`. Ajax `/cart/add.js` nhận `properties`.
+- Percentage trong Function là số từ 0 đến 100, không phải 0 đến 1.
+- Fixed amount dùng `fixedAmount.amount` và `appliesToEachItem`. `presentmentCurrencyRate` đổi discount từ tiền shop sang tiền khách.
+- Metafield Function trên 10.000 byte không được trả về. Cấu hình được chia thành 8 metafield, mỗi cái dưới 9.500 byte.
+- Giá Ajax product theo presentment currency. Card nhân số tiền shop với `Shopify.currency.rate` khi tiền khách khác tiền shop. Tỷ giá này có trên storefront qua `content_for_header`; trang tham chiếu shopify.dev không mô tả object đó. Checkout dùng `presentmentCurrencyRate` của Function.

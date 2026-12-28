@@ -1,0 +1,46 @@
+query CartInput {
+  presentmentCurrencyRate
+  cart {
+    lines {
+      id
+      bowlfulOffer: attribute(key: "_bowlful_offer") {
+        value
+      }
+      merchandise {
+        __typename
+        ... on ProductVariant {
+          product {
+            id
+          }
+        }
+      }
+    }
+  }
+  discount {
+    discountClasses
+    bowlful1: metafield(namespace: "$app", key: "bowlful-1") {
+      jsonValue
+    }
+    bowlful2: metafield(namespace: "$app", key: "bowlful-2") {
+      jsonValue
+    }
+    bowlful3: metafield(namespace: "$app", key: "bowlful-3") {
+      jsonValue
+    }
+    bowlful4: metafield(namespace: "$app", key: "bowlful-4") {
+      jsonValue
+    }
+    bowlful5: metafield(namespace: "$app", key: "bowlful-5") {
+      jsonValue
+    }
+    bowlful6: metafield(namespace: "$app", key: "bowlful-6") {
+      jsonValue
+    }
+    bowlful7: metafield(namespace: "$app", key: "bowlful-7") {
+      jsonValue
+    }
+    bowlful8: metafield(namespace: "$app", key: "bowlful-8") {
+      jsonValue
+    }
+  }
+}

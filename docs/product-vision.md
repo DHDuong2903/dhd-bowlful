@@ -50,7 +50,7 @@ Rủi ro: Search & Discovery miễn phí và Shopify có thể cải thiện nó
 
 ## 6. Ngoài phạm vi hiện tại
 
-Bundles, giảm giá, checkout, post-purchase, email, hồ sơ thú cưng, AI sinh nội dung, phân tích doanh thu theo đơn hàng.
+Bundles, checkout, post-purchase, email, hồ sơ thú cưng, AI sinh nội dung, phân tích doanh thu theo đơn hàng. Discount upsell cho sản phẩm Recommend đã implement ở O14.
 
 ## 7. Epic E1 (TẠM HOÃN, chưa làm): Onboarding theo loại hàng của store
 

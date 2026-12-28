@@ -44,7 +44,7 @@ Offers                                              [ Create offer ]
   Cat food → toys      Cat food → Cat toys          Cross-sell      312   12    [Inactive]
 ```
 
-- Cột: icon kéo ở đầu dòng, Status, tên, tóm tắt "A → B", Type, lượt xem, lượt thêm vào giỏ, Actions. Cột Status chỉ hiện công tắc, không hiện chữ Active/Inactive cạnh công tắc. Không có tiêu đề cột Reorder. Kéo bằng icon, dòng được nhấc ra và đi theo con trỏ. Tên hiện dạng chữ thường và gạch chân khi hover. Cột Actions có icon thùng rác đỏ để mở modal xác nhận xóa của Polaris Web Components, với nút Cancel và Delete.
+- Cột: icon kéo ở đầu dòng, Status, tên, tóm tắt "A → B", Type, lượt xem, lượt thêm vào giỏ, Actions. Cột Status chỉ hiện công tắc, không hiện chữ Active/Inactive cạnh công tắc. Không có tiêu đề cột Reorder. Kéo bằng icon, chính dòng đó được nhấc lên và đi theo con trỏ theo chiều dọc, các dòng khác trượt sang để nhường chỗ, thả ra thì dòng trượt vào vị trí mới. Tên hiện dạng chữ thường và gạch chân khi hover. Cột Actions có icon thùng rác đỏ để mở modal xác nhận xóa của Polaris Web Components, với nút Cancel và Delete.
 - Cột Type hiện loại offer (v1 chỉ "Cross-sell"). Cờ "Needs attention" nằm cạnh tên nếu có.
 - Kéo thả dùng `@dnd-kit`. Không có nút Up và Down. Danh sách Offers dùng bảng Polaris.
 - Phía trên bảng có ô tìm kiếm toàn chiều ngang, icon search ở đầu và placeholder "Search by offer name"; label "Search offers" chỉ dành cho accessibility, không hiện trên UI. Ngay dưới là cụm nút lọc trạng thái All, Active và Inactive trong `s-button-group` với `gap="none"`; trạng thái đang chọn có icon check. Tìm kiếm không phân biệt chữ hoa/thường; nếu không có kết quả, hiện "No offers match your search or filters." và nút "Clear search and filters".
@@ -88,13 +88,17 @@ Offer name  [ Puppy food → treats and toys                      ]
    ─ ─ ─  Customers see the first 4. The rest are backups.  ─ ─ ─
    ⠿ 5  Large snack bag                         [ Remove ]
    Show up to dùng number field của Polaris, từ 1 đến 8.        [✓] Skip items already in the cart
+   Discount    ( ) None   (•) Percentage   ( ) Amount
+   [ 10 ]
 
 3  Show it on
-   [✓] Product page        [ ] Cart page (coming soon)
-   Title customers see  [ Complete your puppy's meal time ]
-   [ Open theme editor ]   [Not added]
+   [✓] Product page
+       [ Add block ]
+   [✓] Cart page
+       [ Edit block ] [Added]
+   [ ] Cart drawer
 
-Preview nằm bên phải và dính theo khi cuộn trang. Chữ Preview nằm trong block, cùng cách với chữ Settings. Preview hiện skeleton trang sản phẩm lớn và dài hơn, rồi khối gợi ý có viền ngoài. Product cards rộng cố định 140px và nằm trên một hàng; nếu vượt khung thì cuộn ngang với scrollbar mảnh. Mỗi card có nội dung căn giữa: ảnh nhỏ dạng vuông, tên, giá, dropdown chọn biến thể nếu có nhiều biến thể, và nút Add cố định ở đáy card. Dropdown hiển thị tên biến thể; biến thể hết hàng bị vô hiệu hóa. Khi Save, Save Bar tiếp tục loading trong lúc cập nhật danh sách sản phẩm của offer; chỉ hiện toast Saved khi hoàn tất, không hiện dòng "Updating...".
+Preview nằm bên phải và dính theo khi cuộn trang. Chữ Preview nằm trong block, cùng cách với chữ Settings. Preview hiện skeleton trang sản phẩm lớn và dài hơn, rồi khối gợi ý có viền ngoài. Product cards rộng cố định 140px và nằm trên một hàng; nếu vượt khung thì cuộn ngang với scrollbar mảnh. Mỗi card có nội dung căn giữa: ảnh nhỏ dạng vuông, tên, giá, dropdown chọn biến thể nếu có nhiều biến thể, và nút Add cố định ở đáy card. Khi offer có discount, preview hiện giá gốc gạch ngang và giá sau giảm. Dropdown hiển thị tên biến thể; biến thể hết hàng bị vô hiệu hóa. Khi Save, Save Bar tiếp tục loading trong lúc cập nhật danh sách sản phẩm của offer; chỉ hiện toast Saved khi hoàn tất, không hiện dòng "Updating...".
 
 Cột trái có tiêu đề Settings, công tắc trạng thái nằm cuối cùng hàng đó và xuất hiện cả khi tạo offer mới. Offer mới mặc định Inactive; merchant có thể bật Active trước khi lưu. Với offer đã lưu, tắt công tắc chuyển sang Inactive. Không hiển thị dòng giải thích rằng offer mới sẽ được lưu ở trạng thái tắt. Nút quay lại của trang chi tiết đi về danh sách Offers.
 
@@ -105,7 +109,7 @@ Cột trái có tiêu đề Settings, công tắc trạng thái nằm cuối cù
 
 - Ba lựa chọn dạng nút chọn: Specific products, Collections, Products that match. Offer mới mặc định chọn Specific products cho cả When a customer views và Recommend.
 - **Specific products**: nút "Select products" mở Resource Picker của Shopify (chọn nhiều, chọn sẵn các món đã chọn, hiện variant). Bảng đã chọn hiện bên dưới với ảnh, tên, số variant đã chọn dạng "1/2 variant" dưới tên và icon thùng rác không có text. Sản phẩm không có ảnh dùng placeholder vuông có viền, cùng kích thước thumbnail nhỏ. Bảng cao tối đa 280px, dài hơn thì cuộn bằng thanh mỏng. Chỉ bảng ở phía Recommend kéo thả để đổi thứ tự; phía When a customer views không cần thứ tự.
-- Trong phần Show it on, nút Open theme editor đứng bên trái và badge status bên phải.
+- Trong phần Show it on, cả ba checkbox đều bật/tắt được. Offer mới chỉ chọn Product page. Khi chọn Product page hoặc Cart page, ngay dưới checkbox hiện nút **Add block** nếu published theme chưa có Upsell block trên template tương ứng. Nếu chưa có, hiện badge đỏ **Not added** cạnh nút **Add block**. Nếu đã có, nút là **Edit block** kèm badge **Added** và mở template đó mà không thêm block trùng. Cart drawer không có nút thêm block.
 - **Collections**: nút "Select collections" mở Resource Picker loại collection, cho phép chọn nhiều collection. Các collection đã chọn hiện trong bảng với ảnh, tên, số sản phẩm và nút Remove. Collection không có ảnh dùng cùng placeholder vuông có viền.
 - Bảng thứ tự sản phẩm trong Recommend luôn phản ánh bộ chọn hiện tại. Khi đổi lựa chọn hoặc đổi chế độ, danh sách sản phẩm cũ được xóa trong lúc chờ kết quả mới, không để merchant nhầm sản phẩm từ chế độ trước với kết quả hiện tại.
 - **Products that match**: dòng Match all/any nằm trên năm checkbox field xếp dọc. Chỉ field được chọn mới hiện ô tìm kiếm ngay bên dưới; click hoặc focus mở dropdown giá trị, gõ để lọc, và không hiện nhãn field/search thừa. Tag, vendor, product type và collection chọn nhiều giá trị; các giá trị đã chọn hiện thành chip có thể xóa. Title nhận từ tự do; merchant nhập một từ rồi nhấn Enter để tạo chip.
@@ -142,13 +146,14 @@ Không hiện dấu sao ở field bắt buộc. Chỉ hiện lỗi validation kh
 ## 6. Khối hiển thị trên storefront (block)
 
 - Tiêu đề là tiêu đề của offer. Product cards rộng cố định 140px, nằm trên một hàng và cuộn ngang bằng scrollbar mảnh nếu vượt khung block. Chiều rộng card storefront khớp với card trong admin preview.
-- Thẻ: ảnh (tỷ lệ cố định để không nhảy bố cục), tên (cắt 2 dòng), giá, nút.
-- Khối gợi ý có viền ngoài. Mỗi sản phẩm nằm trong card có viền, nội dung căn giữa.
+- Thẻ: ảnh (tỷ lệ cố định để không nhảy bố cục), tên (cắt 2 dòng), giá, nút. Tên sản phẩm là link tới trang chi tiết sản phẩm; hover hiện con trỏ tay và gạch chân. Khi offer có discount, giá gốc gạch ngang và giá sau giảm hiện cạnh nhau. Nếu hai giá không vừa chiều ngang card thì giá sau giảm xuống dòng dưới. Đổi variant thì cập nhật cả hai giá.
+- Khối gợi ý có viền ngoài. Mỗi sản phẩm nằm trong card có viền, nội dung căn giữa, nền mặc định trắng (`#ffffff`).
 - Các card có cùng chiều cao tối thiểu và nút "Add" luôn nằm ở đáy card dù sản phẩm có dropdown variant hay không. Sản phẩm một biến thể có nút "Add"; sản phẩm nhiều biến thể có dropdown ngay trong card, chọn sẵn biến thể còn bán đầu tiên và vô hiệu hóa biến thể hết hàng. Chữ và chevron trong dropdown cách viền trái/phải 10px. Nút "Add" thêm biến thể đang chọn; đổi lựa chọn cập nhật giá theo biến thể. Khi đang thêm, nút hiện loading. Lỗi: "Couldn't add. Try again." Sau khi thêm thành công, trang tải lại để giỏ hiện sản phẩm vừa thêm. Giá lấy từ Ajax product API theo presentment currency của market hiện tại, rồi định dạng theo mã tiền đó. Ảnh sản phẩm trên khối là hình vuông nhỏ.
 - Kế thừa phông và màu từ theme qua biến CSS (`--bf-*`) có giá trị dự phòng; thử trên ít nhất ba theme.
 - Không có khung trống khi không có món nào (ẩn hoàn toàn).
 - Trong Theme Editor: hiện khối mẫu với chữ giả, có ghi "Preview only".
-- App embed `Dhd Bowlful` hiện trên trang sản phẩm sau khi được bật trong Theme Editor. Nếu merchant đã thêm app block, embed không hiện thêm một khối nữa. Khối trên storefront tải offer ngay khi trang mở, kể cả khi khối đang ẩn trước lúc có sản phẩm.
+- Product page và cart page chỉ hiện offer khi merchant tự thêm **Upsell block** vào template tương ứng và offer bật vị trí đó. App embed `Dhd Bowlful` chỉ tự chèn offer vào Cart drawer khi offer bật Cart drawer. Khối trên storefront tải offer ngay khi trang mở, kể cả khi khối đang ẩn trước lúc có sản phẩm.
+- Nền cả khối mặc định trắng (`#ffffff`) khi merchant chưa chọn màu nền.
 - Trợ năng: danh sách có ngữ nghĩa, nút có nhãn đọc được, vòng focus rõ, tôn trọng `prefers-reduced-motion`, ảnh có alt.
 - Hiệu năng: tải chậm khi khối vào vùng nhìn; không chặn render; mục tiêu JS dưới 10 KB gzip (giả định của dự án).
 
@@ -176,7 +181,18 @@ Không hiện dấu sao ở field bắt buộc. Chỉ hiện lỗi validation kh
 | Chọn collections                  | Select collections                                                                         |
 | Bỏ món trong giỏ                  | Skip items already in the cart                                                             |
 | Tiêu đề mặc định                  | You might also need                                                                        |
-| Nhãn tiêu đề                      | Title customers see                                                                        |
+| Nhãn tiêu đề                      | Title upsell                                                                               |
+| Nhãn nút                          | Add button                                                                                 |
+| Discount                          | Discount                                                                                   |
+| Không giảm                        | None                                                                                       |
+| Giảm phần trăm                    | Percentage                                                                                 |
+| Giảm số tiền                      | Amount                                                                                     |
+| Lỗi phần trăm                     | Enter a percentage from 1 to 100.                                                          |
+| Lỗi số tiền                       | Enter an amount greater than 0.                                                            |
+| Discount quá nhiều sản phẩm       | This discount covers too many products. Narrow the Recommend list.                         |
+| Block chưa thêm vào template      | Add block / Not added (badge đỏ)                                                           |
+| Block đã thêm vào template        | Edit block / Added                                                                         |
+| Lỗi tải trạng thái block          | Couldn't load the theme block status. / Try again                                          |
 | Chip, chưa có impression đầu tiên | Not added                                                                                  |
 | Chip, đã có impression đầu tiên   | Added                                                                                      |
 | 0 khớp                            | No products match yet. Check the spelling or try fewer conditions.                         |
@@ -206,3 +222,57 @@ Không hiện dấu sao ở field bắt buộc. Chỉ hiện lỗi validation kh
 - Một người chưa từng dùng app tạo được offer đầu tiên, thấy nó trên store thật, trong dưới 10 phút, không đọc hướng dẫn (owner tự thử và bấm giờ).
 - Dùng được bằng bàn phím; đạt kiểm tra trợ năng tự động.
 - Không có lỗi hay trang lỗi nào khi Shopify review.
+
+## 9. Editor dạng tabs + Appearance + Cart page (đã implement)
+
+Mục tiêu: editor không bị dài và rối khi thêm style.
+
+### 9.1 Bố cục tabs
+
+- Cột trái đổi từ các panel xếp dọc sang **hai tab**. Polaris App Home **không có** `s-tabs`, nên tabs dựng bằng `s-stack direction="inline"` chứa hai `s-button` (nút đang chọn `variant="primary"`, nút kia `tertiary`). Cột phải giữ **Preview sticky, hiện xuyên suốt cả hai tab**.
+- **Dải tabs nằm trên cùng** cột trái (không có header chung phía trên). Hai tab, theo thứ tự:
+  1. **Offer** — **Offer name**, rồi When a customer views + Recommend (bộ chọn sản phẩm ở mục 5).
+  2. **Display** — Show it on (Product page, Cart page, Cart drawer) + nút thêm hoặc sửa block + Appearance (mục 9.2).
+- Công tắc **Active/Inactive** nằm **cùng hàng với hai tab**, canh phải. Offer name nằm trong tab Offer.
+- Save Bar của App Bridge vẫn chung cho cả hai tab. Lỗi validation hiện ở tab chứa field lỗi; nếu field lỗi ở tab khác tab đang mở, hiện chỉ báo trên nhãn tab đó (VERIFY khả năng badge trên tab).
+- Trên màn hẹp: tabs ở trên, Preview xuống dưới như hiện tại.
+
+### 9.2 Appearance (đã implement)
+
+Nằm trong tab Display, dưới "Show it on". Khối chỉ còn **Title upsell** và **Add button** (mục 9.4). Góc phải trên heading Appearance có nút **Reset**: đưa title về `You might also need`, nút về `Add`, bỏ định dạng rich text, xóa màu nền khối/nút về default. Nhãn Title upsell và Add button in đậm. Chữ trong ô Title upsell mặc định đậm (`font-weight: 700`); chữ trong ô Add button mặc định thường (`font-weight: 400`) và chỉ đậm khi merchant bật in đậm. Cả hai ô có màu mặc định `#111111`; màu từng ký tự vẫn ghi đè khi merchant chọn màu riêng.
+
+Màu nền khối và nền nút chọn trên toolbar của từng editor. Lưu trong cột JSON `style` của `Offer` (`backgroundColor`, `buttonBackground`); server `parseOfferStyle` chỉ giữ hex hợp lệ. Default hiển thị trên swatch: `#ffffff` cho cả hai nền, `#303030` cho màu chữ. Default **không** ghi vào DB khi merchant chưa chọn; swatch vẫn hiện đúng màu default. Nền cả khối và product card mặc định `#ffffff` (preview và storefront) khi merchant chưa chọn màu. Mọi thay đổi phản ánh ngay trên Preview. Storefront set `--bf-bg` / `--bf-btn-bg` khi có giá trị; để trống thì CSS fallback trắng. Các control khác (button style, corner, layout, border) để phase sau.
+
+### 9.4 Title upsell và Add button — rich text (đã implement, O12)
+
+Ô **Title upsell** và **Add button** dùng cùng editor rich text (TipTap). TipTap headless nên toolbar tự dựng bằng Polaris web components, gọn trên một dòng. Bôi đen rồi chỉnh thì chỉ vùng chọn đổi, và vùng đó bị khóa custom riêng. Không bôi đen mà bấm Bold/Italic/cỡ/màu thì áp cho mọi chữ **chưa** bị custom riêng; chữ đã custom lúc bôi đen giữ nguyên.
+
+- **Bold / Italic** — `s-button` icon chuẩn `text-bold`/`text-italic`; nút sáng `variant="primary"` khi mark đang bật ở vùng chọn.
+- **Font size** — nút hiện giá trị px đang chọn, mở `s-menu` liệt kê `12px`, `14px`, `16px`, `18px`, `20px`, `24px`, `28px`, `32px`. Không dùng `s-select`. Title mặc định `16px`, Add button mặc định `14px`. Chọn cỡ mặc định thì bỏ mark size.
+- **Text color** — swatch tròn trên toolbar. Bấm mở `s-popover`: `s-color-picker` phía trên, ô hex phía dưới. Swatch luôn hiện màu đang dùng, mặc định `#303030`. Chọn lại đúng default thì bỏ mark màu.
+- **Fill color** — swatch thứ hai, cùng popover. Title upsell: nền cả khối (`style.backgroundColor`, default `#ffffff`). Add button: nền nút (`style.buttonBackground`, default `#ffffff`).
+- **Emoji** — chỉ hiện trên Title upsell. Mở popover lưới emoji (ưu tiên thú cưng + phổ biến), chèn tại con trỏ. Add button không có nút emoji; server cũng bỏ emoji nếu merchant dán vào.
+
+Title và button đều **một dòng** trong editor (Enter bị chặn). Trên preview và storefront, chữ nút Add dài thì xuống dòng trong khung nút, không tràn ra ngoài card. Không lưu HTML: title lưu runs trong `title_rich`, button lưu runs trong `button_rich`; `size` chỉ nhận allowlist `12px/14px/16px/18px/20px/24px/28px/32px`. Cột `title` và `button_text` (plain) vẫn được derive để validation (title bắt buộc ≤ 60, button bắt buộc ≤ 24, mặc định `Add`) và làm fallback. Preview và storefront (`bowlful.js`) dựng lại từ runs bằng text node + `style.color`/`style.fontSize` → không có bề mặt XSS. Offer cũ seed runs từ chuỗi thường khi mở editor. Sau khi thêm vào giỏ, nút vẫn hiện `Added` như trước.
+
+### 9.3 Cart page
+
+- Ba checkbox Product page, Cart page và Cart drawer độc lập. Offer mới mặc định chỉ Product page.
+- Khi bật Cart page, hiện nút **Add block** hoặc **Edit block** theo trạng thái của cart template trên published theme. Merchant tự thêm **Upsell block**; app không tự chèn vào cart page.
+- Logic: trên cart page, hiện offer nếu **bất kỳ món nào trong giỏ** khớp "When a customer views". Gợi ý vẫn là nhóm Recommend của offer đó, **luôn loại các món đã có trong giỏ**. Nhiều offer khớp thì theo priority, chỉ hiện một. Giỏ trống thì ẩn khối, kể cả khi theme cập nhật giỏ bằng Ajax mà không tải lại trang.
+- Microcopy title/button không đổi; vẫn dùng Title của offer.
+
+### 9.5 Cart drawer
+
+- Checkbox **Cart drawer** độc lập. Offer mới mặc định tắt Cart drawer.
+- Cart drawer là vị trí duy nhất app tự chèn block, thông qua app embed. Không hiện dòng hướng dẫn dưới checkbox.
+- Vị trí mặc định: trên cùng footer cart drawer, phía trên estimated total và Checkout.
+- Logic khớp giỏ giống Cart page. Theme không có drawer thì bỏ qua, không báo lỗi.
+- Đã implement: checkbox Cart drawer độc lập với Cart page.
+
+### 9.6 Discount upsell
+
+- Nằm trong tab Offer, dưới Recommend, sau Show up to và Skip items already in the cart.
+- Ba radio nằm ngang: None, Percentage, Amount. Offer mới mặc định None. Percentage hiện ô số từ 1 đến 100, có ký hiệu `%` ở cuối ô. Amount hiện ô số tiền theo tiền tệ shop, có ký hiệu tiền tệ của shop ở đầu ô.
+- Preview cập nhật giá gạch ngang ngay khi đổi mức giảm.
+- Nút Add trên storefront gửi property ẩn `_bowlful_offer`. Khách không thấy property này ở checkout.

@@ -151,7 +151,7 @@ describe("Shopify app config (TOML) consistency", () => {
   );
 
   it.each(TOML_FILES)(
-    "%s: requests read_products and write_app_proxy",
+    "%s: requests read_products, write_app_proxy, and write_discounts",
     (file) => {
       const content = fs.readFileSync(path.join(ROOT, file), "utf-8");
       const scopeLine = content.match(/^scopes\s*=\s*"([^"]*)"/m);
@@ -159,6 +159,7 @@ describe("Shopify app config (TOML) consistency", () => {
       expect(scopeLine![1].split(",").map((s) => s.trim())).toEqual([
         "read_products",
         "write_app_proxy",
+        "write_discounts",
       ]);
     },
   );
@@ -182,15 +183,15 @@ describe("Shopify app config (TOML) consistency", () => {
   });
 
   it("theme app block files exist for the product page", () => {
-    const extensionRoot = path.join(ROOT, "extensions", "offers-block");
+    const extensionRoot = path.join(ROOT, "extensions", "theme-app-extension");
     expect(
       fs.existsSync(path.join(extensionRoot, "blocks", "offers.liquid")),
     ).toBe(true);
     expect(
-      fs.existsSync(path.join(extensionRoot, "assets", "offers.js")),
+      fs.existsSync(path.join(extensionRoot, "assets", "bowlful.js")),
     ).toBe(true);
     expect(
-      fs.existsSync(path.join(extensionRoot, "assets", "offers.css")),
+      fs.existsSync(path.join(extensionRoot, "assets", "bowlful.css")),
     ).toBe(true);
     const liquid = fs.readFileSync(
       path.join(extensionRoot, "blocks", "offers.liquid"),
@@ -206,6 +207,37 @@ describe("Shopify app config (TOML) consistency", () => {
     );
     expect(embed).toContain('"target": "body"');
     expect(embed).toContain("data-bf-source=\"embed\"");
+    expect(embed).toContain('data-bf-page="cart_drawer"');
+    expect(embed).toContain('"templates": ["*"]');
+    const storefrontJs = fs.readFileSync(
+      path.join(extensionRoot, "assets", "bowlful.js"),
+      "utf-8",
+    );
+    const drawerJs = fs.readFileSync(
+      path.join(extensionRoot, "assets", "bowlful-cart-drawer.js"),
+      "utf-8",
+    );
+    expect(liquid).toContain('"javascript": "bowlful.js"');
+    expect(embed).toContain('"javascript": "bowlful.js"');
+    expect(embed).toContain("bowlful-cart-drawer.js");
+    expect(embed).not.toContain('data-bf-page="cart"');
+    expect(embed).not.toContain("data-product-id");
+    expect(drawerJs).toContain(".drawer__footer");
+    expect(drawerJs).toContain(".cart-drawer__summary");
+    expect(drawerJs).toContain("data-bf-live");
+    expect(storefrontJs).toContain("MutationObserver");
+    expect(storefrontJs).toContain("BowlfulPrice");
+    expect(liquid).toContain("bowlful-price.js");
+    expect(embed).toContain("bowlful-price.js");
+    expect(
+      fs.readFileSync(
+        path.join(extensionRoot, "assets", "bowlful-price.js"),
+        "utf-8",
+      ),
+    ).toContain("_bowlful_offer");
+    expect(
+      fs.statSync(path.join(extensionRoot, "assets", "bowlful.js")).size,
+    ).toBeLessThan(10000);
   });
 
   it("app/scopes.ts declares the same scopes as the TOML files", async () => {

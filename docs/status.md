@@ -1,7 +1,39 @@
+- 2026-12-28: Sửa hoạt ảnh kéo thả ở bảng Offers và bảng sản phẩm. App dùng Polaris 2 (`polaris-2.js`): bảng là grid và dòng là `display: contents`, nên kéo thả đo và di chuyển các ô của dòng mà không đổi layout của Polaris. Dòng được kéo đi theo con trỏ, các dòng khác nhường chỗ, thả ra thì dòng trượt vào vị trí mới. Đã kiểm tra trên trang thử tải `polaris-2.js`, chưa kiểm tra trong Shopify admin.
+- 2026-12-28: Radio Discount nằm ngang. Ô giá trị có `%` hoặc ký hiệu tiền tệ shop. Giá trên card storefront và preview tự xuống dòng khi dài. Tên sản phẩm trên storefront là link tới trang sản phẩm.
+- 2026-12-28: Đổi thư mục `extensions/offers-block` thành `extensions/theme-app-extension`. Giữ nguyên `handle`, `uid` và tên file Liquid.
+- 2026-12-28: Sửa lỗi `npm run dev` không build được `bowlful-discount` vì pnpm không đưa `graphql-code-generator` ra ngoài. Khai báo ba gói `@graphql-codegen/*` mà `@shopify/shopify_function` vốn đã kéo theo vào devDependencies của extension. `shopify app build` thành công.
+- 2026-12-28: Implement O14. Offer lưu None / Percentage / Amount. Card preview và storefront hiện giá gạch ngang. Add từ khối upsell gửi `_bowlful_offer`. Discount Function chỉ giảm dòng đó nếu sản phẩm thuộc Recommend. Scope `write_discounts` đã thêm; merchant phải chấp nhận lại. `bowlful.js` 9709 B; giá giảm nằm ở `bowlful-price.js`. `pnpm test` 144/144, theme check không offense. Chưa kiểm tra live giá trong giỏ và checkout vì trình duyệt dừng ở trang đăng nhập Shopify.
+- 2026-12-28: Thêm badge đỏ **Not added** cho Product page và Cart page khi chưa thêm block. Ô Add button trong Appearance mặc định chữ thường, chỉ đậm khi bật in đậm.
+- 2026-12-28: Đổi assets thành `bowlful.js` và `bowlful.css`; thêm `bowlful-cart-drawer.js` để nhận diện cart drawer của nhiều theme, gồm Horizon. Product page và cart page chỉ hiện qua Upsell block do merchant tự thêm. Ba checkbox vị trí độc lập; mỗi Product page/Cart page có nút Add block hoặc Edit block theo published theme. Chưa kiểm tra live trên dev store sau thay đổi này.
+
 # Status
 
+- 2026-12-28: Thêm log Console `[Bowlful] App embed loaded` khi app embed bật. Live Horizon: embed có mặt nhưng cart drawer không hiện upsell vì drawer Horizon dùng `#cart-drawer .cart-drawer__summary`, còn JS chỉ tìm `.drawer__footer` và `.cart-drawer__footer`. Chưa sửa phần chèn.
+
+- 2026-12-28: Đổi tên app block trong Theme Editor từ **Offers** thành **Upsell block**; giữ handle `offers`. Preview trong Theme Editor vẫn dùng khối mẫu.
+
+- Thêm section `[network_access]` với `allowed_sources = [ ]` vào cả ba file toml (base/dev/production). App có theme app extension + app proxy nên Shopify bắt buộc khai báo từ 2026-12-08; code storefront chỉ gọi cùng domain store nên list rỗng là đúng. `shopify app dev` đã chạy qua, báo "dev preview is ready", không còn lỗi `allowed_sources`. 105/105 test pass.
 - Giữ cơ chế tải lại trang (`window.location.reload()`) sau khi thêm sản phẩm thành công trong `extensions/offers-block/assets/offers.js` để đảm bảo tương thích ổn định với các theme (Horizon, Refresh, Dawn...); `offers.js` dưới 10 KB.
 - Chuyển trạng thái Offer về 2 trạng thái `Active` và `Inactive` (bỏ `Draft` và `Paused`).
+
+## O9 + O10 + O12 đã implement (working tree, chưa commit)
+
+**O9 (tabs):** Editor chia hai tab bằng `s-stack` nút Offer/Display ở **trên cùng** (Polaris không có `s-tabs` — xem `verified.md`). Công tắc Active/Inactive nằm **cùng hàng với hai tab**, canh phải. Tab **Offer** chứa Offer name rồi When a customer views + Recommend. Tab **Display** chứa Show it on + theme editor + Appearance. Nội dung tab bọc `<div hidden>` để giữ state khi chuyển tab. Nút tab có lỗi validation đổi tone critical; Save khi lỗi tự nhảy về tab chứa lỗi. Preview sticky hiện xuyên suốt.
+
+**O10 (Appearance):** Cột JSON `style` trên `Offer`. Năm hàng màu đã bỏ. Còn nền khối và nền nút trên toolbar. Nền cả khối và product card mặc định trắng (`#ffffff`). Heading Appearance có nút Reset đưa title/button/style về default. Nhãn Title upsell và Add button in đậm; chữ trong hai ô editor mặc định `font-weight: 700`, màu `#111111`. Preview admin và storefront Refresh: nền khối trắng khi merchant chưa chọn màu.
+
+**O12 (rich text title + button):** Trong Appearance, **Title upsell** và **Add button** dùng editor **TipTap** (v3, headless) — bold/italic/**font size px**/màu per-character, một dòng. Bôi đen rồi chỉnh thì khóa vùng đó. Không bôi đen thì Bold/size/màu áp cho chữ chưa custom riêng. Size mở `s-menu` (`12px`…`32px`). Màu là swatch; bấm mở popover với picker rồi ô hex bên dưới. Swatch hiện default (`#303030` chữ, `#ffffff` nền). Title có emoji; Add button không có emoji. Deps `@tiptap/react|pm|starter-kit|extension-text-style|extension-color` (`^3.35.3`) ở workspace root. Lưu runs trong `title_rich` và `button_rich`; cột `title` / `button_text` plain vẫn derive. Preview và storefront dựng lại từ runs → zero XSS. Chữ nút Add dài xuống dòng trong card. **Cần deploy lại extension** để storefront nhận title/button runs, style còn lại, và CSS wrap.
+
+Đã xác nhận: typecheck, lint (chỉ warning hook cũ), build, 129/129 test pass; `offers.js` 9999 B; `shopify theme check --path extensions/offers-block` không offense. Editor test123 Display: Cart page bật, helper "Add the Offers block to the cart template.", Title upsell và Add button đậm, preview nền khối trắng. Storefront Refresh: product page Chew Toy và cart page nền khối trắng.
+
+Hướng mở rộng editor (owner chốt: field Polaris thường, discount để sau):
+- O10 Appearance: ~6 control Polaris (màu nút, button style, corner, layout, border), mặc định theo theme, lưu token đơn giản (không rich text, không XSS).
+- O11 Show on cart page: đã implement. Checkbox Cart page là thật. Default: khớp nếu bất kỳ món trong giỏ khớp trigger; luôn loại món đã có trong giỏ; nhiều offer thì priority cao nhất thắng. Product page luôn bật.
+- Hoãn: discount (cần `write_discounts`) và ô input rich text. Chi tiết ở `ui.md` mục 9, `tickets.md` O9–O11, `open-questions.md`.
+
+**O11 (cart page):** `placements` luôn giữ `product_page`, thêm `cart_page` khi merchant tick. Proxy nhận `placement=cart_page&product_ids=`. Block và embed bật trên template `product` và `cart`. Embed cart chèn sau form giỏ trong `main`/`#MainContent`. `offers.js` đọc `cart.js`, ẩn khối khi giỏ trống, và đọc lại giỏ sau Ajax `/cart/change|update|add` hoặc `section_id`. Live Refresh: cart có Chew Toy thì khối hiện; xóa món cuối không reload thì khối ẩn. Hai theme còn lại chưa mở. Chi tiết `logic.md` mục 4.1, `ui.md` mục 9.3, `verified.md` mục O11.
+
+**O13 (cart drawer):** Checkbox Cart drawer độc lập với Cart page. `placements` nhận `cart_drawer`. Proxy `placement=cart_drawer&product_ids=`. Embed bật mọi template, JS clone khối vào đầu `.drawer__footer`. Theme không drawer thì bỏ qua. `offers.js` giữ dưới 10 KB.
 
 ## Đang làm
 
@@ -78,4 +110,4 @@ Không có.
 
 ## Bước kế
 
-Chạy lại `pnpm run dev` để xác nhận preview khởi động không còn lỗi `app_access: read_users`; sau đó mở Home để xác nhận badge trạng thái embed khi bật/tắt trên published theme; tiếp tục kiểm tra phần số liệu O6.
+O13 đã code trên working tree, chưa commit. Live Refresh: checkbox Cart drawer độc lập, khối hiện trên cùng footer drawer ở product/Home/cart, ẩn khi giỏ rỗng. Dawn/Horizon chưa mở live. test123 đang bật Cart drawer sau lần thử.

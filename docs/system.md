@@ -26,12 +26,13 @@ Epic E1 (onboarding theo loại hàng) tạm hoãn. Xem [`docs/epics/E1-onboardi
 
 ## 3. Access Scopes
 
-Scope chỉ `read_products` cho đến khi một ticket nói khác và owner duyệt. Owner đã duyệt thêm `write_app_proxy` cho cấu hình app proxy ở O4.
+Scope chỉ `read_products` cho đến khi một ticket nói khác và owner duyệt. Owner đã duyệt thêm `write_app_proxy` cho cấu hình app proxy ở O4, và `write_discounts` cho discount upsell ở O14 (2026-12-28). O14 đã thêm `write_discounts` vào app.
 
 | Giai đoạn    | Scope              | Lý do                                                                                               |
 | :----------- | :----------------- | :-------------------------------------------------------------------------------------------------- |
 | **Hiện tại** | `read_products`    | Đọc sản phẩm từ Shopify để Offer chọn và hiển thị gợi ý. Không ghi ngược lên sản phẩm của merchant. |
 | **Hiện tại** | `write_app_proxy`  | Cấu hình app proxy để storefront hỏi offer. Owner đã duyệt khi làm O4.                               |
+| **Hiện tại** | `write_discounts` | Tạo automatic discount và Discount Function cho sản phẩm Recommend. Owner duyệt 2026-12-28. |
 
 ## 4. Data Model Requirements
 
@@ -45,4 +46,4 @@ Mọi dữ liệu nghiệp vụ phải liên kết với `Shop` (`onDelete: Casc
 
 ## 5. Ngoài phạm vi hiện tại
 
-Bundles, giảm giá, checkout, post-purchase, email, hồ sơ thú cưng, AI sinh nội dung, phân tích doanh thu theo đơn hàng. Chưa có billing và chưa đăng App Store cho đến khi v1 chạy thật.
+Bundles, checkout, post-purchase, email, hồ sơ thú cưng, AI sinh nội dung, phân tích doanh thu theo đơn hàng. Discount upsell cho sản phẩm Recommend đã implement ở O14. Chưa có billing và chưa đăng App Store cho đến khi v1 chạy thật.

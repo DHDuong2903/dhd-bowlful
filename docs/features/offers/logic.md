@@ -8,7 +8,7 @@ Xem thêm: `ui.md` (giao diện), `tech.md` (kỹ thuật), `tickets.md` (việc
 - **Offer**: một quy tắc "khi khách xem sản phẩm thuộc nhóm A thì gợi ý sản phẩm thuộc nhóm B".
 - **Loại (type)**: v1 chỉ có `cross_sell`. Về sau: `upsell` (đổi sang bản tốt hơn) và `post_purchase` (extension riêng của Shopify, cần xin quyền). Giao diện và dữ liệu đã chừa chỗ cho các loại này.
 - **Bộ chọn sản phẩm (Selector)**: cách merchant chỉ ra "nhóm A" và "nhóm B". Dùng chung một thành phần cho cả hai phía.
-- **Vị trí (Placement)**: nơi gợi ý hiển thị. v1 chỉ có `product_page`.
+- **Vị trí (Placement)**: nơi gợi ý hiển thị. Product page, Cart page và Cart drawer bật hoặc tắt độc lập.
 - Offer **không** lưu bản sao catalog. Nhóm sản phẩm được tính từ Shopify rồi lưu danh sách mã sản phẩm để phục vụ nhanh (xem `tech.md`).
 
 ## 2. Thuộc tính của một Offer
@@ -26,8 +26,10 @@ Xem thêm: `ui.md` (giao diện), `tech.md` (kỹ thuật), `tickets.md` (việc
 | excluded | Sản phẩm bị loại thủ công khỏi nhóm B | Không giới hạn cứng; hiện ở mục "Removed" để khôi phục |
 | limit | Số món hiển thị tối đa | 1 đến 8, mặc định 4 |
 | skipInCart | Bỏ qua món đã có trong giỏ | Mặc định bật |
-| placements | Nơi hiển thị | v1: `["product_page"]` |
+| placements | Nơi hiển thị | Bất kỳ tổ hợp nào của `product_page`, `cart_page`, `cart_drawer`, kể cả mảng rỗng. Offer mới mặc định `["product_page"]`. Product page và Cart page chỉ hiển thị qua **Upsell block** do merchant tự thêm. Chỉ Cart drawer được app embed tự chèn. |
 | title | Tiêu đề khối hiển thị cho khách | Tối đa 60 ký tự, mặc định "You might also need" |
+| discountType | Loại giảm giá cho sản phẩm Recommend | `none`, `percent`, `amount`. Offer mới mặc định `none`. |
+| discountValue | Mức giảm | `percent`: số nguyên 1–100. `amount`: số tiền theo tiền tệ shop, lớn hơn 0. `none`: không dùng. |
 
 ## 3. Bộ chọn sản phẩm (Selector)
 
@@ -70,6 +72,32 @@ Khi mở bộ chọn, hiện các lối tắt từ chính dữ liệu của stor
 4. Sắp xếp: theo thứ tự merchant đã kéo thả, các sản phẩm còn lại theo sau. Offer lưu `orderMode` là `manual`.
 5. Phía khách (storefront) lọc tiếp: hết hàng, đã có trong giỏ (nếu bật `skipInCart`), không tải được. Lấy `limit` món đầu tiên còn lại. Các món xếp sau vị trí `limit` là **dự phòng**: chúng thay thế khi món phía trước bị lọc.
 6. Nếu không còn món nào: **ẩn hoàn toàn khối**, không để khung trống.
+
+## 4.1 Offer nào được áp dụng trên cart page
+
+1. Chỉ offer `active` có `cart_page` trong placements mới được xét. Offer chỉ có `product_page` không hiện trên cart.
+2. Giỏ trống thì không hiện khối. Khi khách xóa món cuối trên cart page mà theme không tải lại trang, khối cũng phải ẩn.
+3. Hiện offer nếu **bất kỳ món nào trong giỏ** thuộc nhóm A. Nhiều offer khớp thì offer priority cao nhất thắng. Mỗi trang chỉ hiện một offer.
+4. Ứng viên = nhóm B, trừ sản phẩm bị loại, **luôn trừ mọi món đã có trong giỏ** (kể cả khi merchant tắt Skip items already in the cart).
+5. Storefront lọc tiếp hết hàng, không tải được, rồi lấy `limit` món. Không còn món thì ẩn khối.
+6. Product page chỉ phục vụ offer có `product_page`, độc lập với checkbox Cart page.
+
+## 4.2 Offer nào được áp dụng trên cart drawer
+
+1. Chỉ offer `active` có `cart_drawer` trong placements mới được xét. Bật Cart page không tự bật drawer, và ngược lại.
+2. Logic khớp giỏ giống mục 4.1: giỏ trống thì ẩn; bất kỳ món nào trong giỏ thuộc nhóm A thì hiện; nhiều offer thì priority cao nhất thắng; luôn trừ mọi món đã có trong giỏ.
+3. Khối gắn **trên cùng footer** của cart drawer, phía trên estimated total và nút checkout.
+4. Theme không có cart drawer thì bỏ qua, không hiện lỗi.
+5. App embed phải bật. Merchant không thêm app block vào drawer.
+
+## 4.3 Discount upsell
+
+1. Mỗi offer có một mức giảm chung cho mọi sản phẩm Recommend. Merchant chọn phần trăm hoặc số tiền. Tắt discount thì sản phẩm giữ giá thường.
+2. Discount chỉ áp dụng cho dòng giỏ được thêm bằng nút Add trong khối upsell của offer đó. Khách tự thêm cùng sản phẩm từ trang sản phẩm thì không được giảm.
+3. Function chỉ giảm khi offer đang `active`, sản phẩm thuộc nhóm Recommend của offer đó, và dòng giỏ có property ẩn `_bowlful_offer` bằng id offer. Property do trình duyệt gửi có thể bị sửa, nên Function không tin property nếu sản phẩm không thuộc Recommend.
+4. Card trên preview admin và storefront hiện giá gốc gạch ngang và giá sau giảm khi offer có discount. Đổi variant thì tính lại giá sau giảm theo giá variant đang chọn.
+5. Số tiền cố định không làm giá xuống dưới 0. Function nhận phần trăm từ 0 đến 100. Card làm tròn giá sau giảm tới đơn vị nhỏ nhất của tiền tệ đang hiện. Số tiền merchant nhập theo tiền shop; Function nhân với `presentmentCurrencyRate` trước khi giảm.
+6. Offer `inactive`, bị xóa, hoặc tắt discount thì Function không giảm các dòng còn trong giỏ ở lần tính tiếp theo.
 
 ## 5. Các trường hợp biên
 
@@ -115,7 +143,7 @@ Khi mở bộ chọn, hiện các lối tắt từ chính dữ liệu của stor
 
 ## 8. Ngoài phạm vi v1
 
-Upsell, vị trí khác trang sản phẩm (giỏ hàng, giỏ trượt, trang cảm ơn, checkout, post-purchase), giảm giá, bundle, công thức dựng sẵn theo ngành hàng (thuộc epic E1), tự động ưu tiên món bán chạy hoặc biên lợi nhuận, lọc theo tồn kho số lượng, billing và gói trả phí, và nhắm đối tượng theo khách hàng (xem mục 9).
+Upsell, trang cảm ơn, checkout, post-purchase, bundle, công thức dựng sẵn theo ngành hàng (thuộc epic E1), tự động ưu tiên món bán chạy hoặc biên lợi nhuận, lọc theo tồn kho số lượng, billing và gói trả phí, và nhắm đối tượng theo khách hàng (xem mục 9). Cart page đã nằm trong phạm vi khi merchant bật Cart page. Cart drawer nằm trong phạm vi khi merchant bật Cart drawer.
 
 ## 9. Nhắm đối tượng theo khách hàng (segment, tag khách hàng): KHÔNG làm ở v1
 

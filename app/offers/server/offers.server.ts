@@ -11,10 +11,23 @@ import {
 } from "../engine/selector-engine";
 import { numericResourceId } from "../model/search-query";
 import {
+  parsePlacements,
   prioritiesFromOrder,
   selectorSummary,
   type OfferInput,
 } from "../model/offer-form";
+import { parseOfferStyle } from "../model/offer-style";
+import {
+  normalizeDiscountValue,
+  parseDiscountType,
+} from "../model/offer-discount";
+import { syncShopDiscount } from "./discount-sync.server";
+import {
+  DEFAULT_BUTTON_TEXT,
+  parseButtonRuns,
+  parseTitleRuns,
+  runsToPlainText,
+} from "../model/title-runs";
 
 export type OfferRecord = {
   id: string;
@@ -106,7 +119,14 @@ export async function getOffer(shopId: string, id: string) {
     excludedIds: stringArray(offer.excludedIds),
     limit: offer.limit,
     skipInCart: offer.skipInCart,
+    discountType: parseDiscountType(offer.discountType),
+    discountValue: offer.discountValue ?? "",
+    placements: parsePlacements(offer.placements),
     title: offer.title,
+    titleRich: parseTitleRuns(offer.titleRich),
+    buttonText: offer.buttonText,
+    buttonRich: parseButtonRuns(offer.buttonRich),
+    style: parseOfferStyle(offer.style),
     firstViewAt: offer.firstViewAt?.toISOString() ?? null,
     membersDirty: offer.membersDirty,
     members: offer.members.map((member) => ({
@@ -122,9 +142,19 @@ export async function saveOffer(
   id: string | null,
   input: OfferInput,
 ) {
+  const titleRuns = parseTitleRuns(input.titleRich);
+  const plainTitle = runsToPlainText(titleRuns).trim();
+  const buttonRuns = parseButtonRuns(input.buttonRich);
+  const plainButton = runsToPlainText(buttonRuns).trim();
   const data = {
     name: input.name.trim(),
-    title: input.title.trim() || "You might also need",
+    title: plainTitle || input.title.trim() || "You might also need",
+    titleRich: titleRuns as Prisma.InputJsonValue,
+    buttonText:
+      plainButton ||
+      (input.buttonText ?? "").trim() ||
+      DEFAULT_BUTTON_TEXT,
+    buttonRich: buttonRuns as Prisma.InputJsonValue,
     status: input.status,
     trigger: parseSelector(input.trigger) as Prisma.InputJsonValue,
     recommend: parseSelector(input.recommend) as Prisma.InputJsonValue,
@@ -133,7 +163,13 @@ export async function saveOffer(
     excludedIds: input.excludedIds as Prisma.InputJsonValue,
     limit: input.limit,
     skipInCart: input.skipInCart,
-    placements: ["product_page"] as Prisma.InputJsonValue,
+    discountType: parseDiscountType(input.discountType),
+    discountValue: normalizeDiscountValue(
+      parseDiscountType(input.discountType),
+      input.discountValue,
+    ),
+    placements: parsePlacements(input.placements) as Prisma.InputJsonValue,
+    style: parseOfferStyle(input.style) as Prisma.InputJsonValue,
     membersDirty: true,
   };
 
@@ -220,8 +256,13 @@ export async function enumerateForToggle(
   return { ok: true as const };
 }
 
-export async function deleteOffer(shopId: string, id: string) {
+export async function deleteOffer(
+  shopId: string,
+  id: string,
+  admin?: AdminGraphql,
+) {
   const result = await db.offer.deleteMany({ where: { id, shopId } });
+  if (result.count > 0 && admin) await syncShopDiscount(admin, shopId);
   return result.count > 0;
 }
 
@@ -229,12 +270,13 @@ export async function setOfferStatus(
   shopId: string,
   id: string,
   status: "active" | "inactive",
+  admin?: AdminGraphql,
 ) {
   const offer = await db.offer.findFirst({ where: { id, shopId } });
   if (!offer) return { ok: false as const, error: "Offer not found." };
-  return db.offer
-    .update({ where: { id }, data: { status } })
-    .then(() => ({ ok: true as const }));
+  await db.offer.update({ where: { id }, data: { status } });
+  if (admin) await syncShopDiscount(admin, shopId);
+  return { ok: true as const };
 }
 
 const REFRESH_LOCK_MS = 5 * 60 * 1000;
@@ -250,6 +292,7 @@ export async function refreshOfferMembers(
     const offer = await db.offer.findFirst({ where: { id: offerId, shopId } });
     if (!offer) return { refreshed: false as const };
     if (waitForExisting && !offer.membersDirty) {
+      await syncShopDiscount(admin, shopId);
       return { refreshed: true as const };
     }
 
@@ -323,7 +366,10 @@ export async function refreshOfferMembers(
         });
       });
 
-      if (!waitForExisting) return { refreshed: true as const };
+      if (!waitForExisting) {
+        await syncShopDiscount(admin, shopId);
+        return { refreshed: true as const };
+      }
       const current = await db.offer.findFirst({
         where: { id: offerId, shopId },
         select: { membersDirty: true },
@@ -338,6 +384,7 @@ export async function refreshOfferMembers(
       throw error;
     }
   }
+  await syncShopDiscount(admin, shopId);
   return { refreshed: true as const };
 }
 
@@ -369,6 +416,8 @@ export type ProductCard = {
   image: string | null;
   imageAlt: string;
   price: string;
+  priceAmount: number;
+  currencyCode: string;
   variantCount: number;
 };
 
@@ -376,6 +425,8 @@ export type ProductVariantCard = {
   id: string;
   title: string;
   available: boolean;
+  priceAmount: number;
+  currencyCode: string;
 };
 
 export async function listProductVariants(
@@ -391,11 +442,12 @@ export async function listProductVariants(
   const response = await admin.graphql(
     `#graphql
     query OfferProductVariants($ids: [ID!]!) {
+      shop { currencyCode }
       nodes(ids: $ids) {
         ... on Product {
           id
           variants(first: 250) {
-            nodes { id title availableForSale }
+            nodes { id title availableForSale price }
           }
         }
       }
@@ -404,6 +456,7 @@ export async function listProductVariants(
   );
   const payload = (await response.json()) as {
     data?: {
+      shop?: { currencyCode?: string | null } | null;
       nodes: Array<{
         id: string;
         variants?: {
@@ -411,11 +464,13 @@ export async function listProductVariants(
             id: string;
             title: string;
             availableForSale: boolean;
+            price?: string | null;
           }>;
         } | null;
       } | null>;
     };
   };
+  const currencyCode = payload.data?.shop?.currencyCode ?? "USD";
 
   return Object.fromEntries(
     (payload.data?.nodes ?? [])
@@ -426,6 +481,8 @@ export async function listProductVariants(
           id: numericResourceId(variant.id) ?? variant.id,
           title: variant.title,
           available: variant.availableForSale,
+          priceAmount: Number(variant.price ?? 0),
+          currencyCode,
         })),
       ]),
   );
@@ -489,6 +546,8 @@ export async function withProductDetails(
         image: node?.featuredMedia?.preview?.image?.url ?? null,
         imageAlt: node?.featuredMedia?.preview?.image?.altText ?? node?.title ?? product.handle,
         variantCount: node?.variantsCount?.count ?? 0,
+        priceAmount: money ? Number(money.amount) : 0,
+        currencyCode: money?.currencyCode ?? "USD",
         price: money
           ? new Intl.NumberFormat("en", {
               style: "currency",

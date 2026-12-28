@@ -55,22 +55,42 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
   if (intent === "delete") {
     const id = String(form.get("id") ?? "");
-    const deleted = await deleteOffer(shop.id, id);
-    if (!deleted) return { ok: false as const, error: "Offer not found." };
-    return { ok: true as const, deleted: true as const };
+    try {
+      const deleted = await deleteOffer(shop.id, id, admin);
+      if (!deleted) return { ok: false as const, error: "Offer not found." };
+      return { ok: true as const, deleted: true as const };
+    } catch (error) {
+      return {
+        ok: false as const,
+        error:
+          error instanceof Error
+            ? error.message
+            : "The discount couldn't be updated. Try again.",
+      };
+    }
   }
 
   if (intent === "toggle") {
     const id = String(form.get("id") ?? "");
     const enabled = form.get("enabled") === "true";
-    if (enabled) {
-      const ready = await enumerateForToggle(admin, shop.id, id);
-      if (!ready.ok) return ready;
-      await setOfferStatus(shop.id, id, "active");
-    } else {
-      await setOfferStatus(shop.id, id, "inactive");
+    try {
+      if (enabled) {
+        const ready = await enumerateForToggle(admin, shop.id, id);
+        if (!ready.ok) return ready;
+        await setOfferStatus(shop.id, id, "active", admin);
+      } else {
+        await setOfferStatus(shop.id, id, "inactive", admin);
+      }
+      return { ok: true as const };
+    } catch (error) {
+      return {
+        ok: false as const,
+        error:
+          error instanceof Error
+            ? error.message
+            : "The discount couldn't be updated. Try again.",
+      };
     }
-    return { ok: true as const };
   }
 
   return { ok: false as const, error: "Unknown action." };
@@ -270,7 +290,6 @@ export default function OffersIndex() {
                       <SortableTableRows
                         items={pageRows}
                         onChange={persistPageOrder}
-                        overlayLabel={(offer) => offer.name}
                         renderCells={(offer) => (
                           <>
                             <s-table-cell>
