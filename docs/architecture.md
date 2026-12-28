@@ -45,9 +45,9 @@ Enum `ApiVersion` của `@shopify/shopify-api` chỉ có tới `October26 = "202
 
 ## 4. Access Scopes
 
-- Phạm vi tối thiểu cho giai đoạn hiện tại: `read_products`.
+- Phạm vi hiện tại: `read_products` và `write_app_proxy`.
 - Khai báo tập trung tại `app/scopes.ts` (`APP_SCOPES`) và đồng bộ với 3 file TOML (được assert trong `test/config.test.ts`).
-- Lý do: Chỉ đọc sản phẩm từ Shopify để Offer chọn và hiển thị gợi ý. Không ghi ngược lên sản phẩm của merchant. Scope chỉ `read_products` cho đến khi một ticket nói khác và owner duyệt.
+- Lý do: `read_products` đọc sản phẩm để Offer chọn và hiển thị gợi ý. `write_app_proxy` được owner duyệt cho O4 vì tài liệu Shopify yêu cầu scope này khi cấu hình app proxy. Không ghi ngược lên sản phẩm của merchant.
 
 ## 5. Module System
 
@@ -57,12 +57,12 @@ Enum `ApiVersion` của `@shopify/shopify-api` chỉ có tới `October26 = "202
 export const MODULE_NAMES = [
   "finder",
   "bundles",
-  "recommendations",
+  "offers",
   "pet_profile",
   "reorder",
 ] as const;
 export type ModuleName = (typeof MODULE_NAMES)[number];
-export const IMPLEMENTED_MODULES: readonly ModuleName[] = [];
+export const IMPLEMENTED_MODULES: readonly ModuleName[] = ["offers"];
 ```
 
 - `isModuleName(value)` — type guard runtime, dùng để validate module trước khi ghi vào DB.
@@ -76,7 +76,7 @@ Mọi ticket phải kèm kết quả lệnh thật. Test tự động hiện có
 
 | File test               | Phủ                                                                                                                                                                                          |
 | :---------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `test/config.test.ts`   | Mỗi `uri`/`compliance_topics` trong 3 file TOML đều có route file tương ứng; `api_version` đồng bộ; scope chỉ `read_products` và khớp `app/scopes.ts`                                        |
+| `test/config.test.ts`   | Mỗi `uri`/`compliance_topics` trong 3 file TOML đều có route file tương ứng; `api_version` đồng bộ; scope `read_products` và `write_app_proxy` khớp `app/scopes.ts`; `[app_proxy]` và webhook sản phẩm có route |
 | `test/webhooks.test.ts` | HMAC sai → 401, đúng → 200 cho cả 3 compliance webhook; `handleShopRedact` xóa sạch kể cả khi `uninstalledAt` null hoặc có session mồ côi, idempotent; `ModuleName` và `IMPLEMENTED_MODULES` |
 | `test/modules.test.ts`  | Logic `Shop` / `ModuleConfig` và `handleShopRedact`                                                                                                                                          |
 

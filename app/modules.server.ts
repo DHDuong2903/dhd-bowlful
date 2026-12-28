@@ -7,7 +7,7 @@ import db from "./db.server";
 export const MODULE_NAMES = [
   "finder",
   "bundles",
-  "recommendations",
+  "offers",
   "pet_profile",
   "reorder",
 ] as const;
@@ -20,7 +20,7 @@ export type ModuleName = (typeof MODULE_NAMES)[number];
  * but have their dashboard toggle hidden so the app never exposes controls for
  * features that do not exist yet.
  */
-export const IMPLEMENTED_MODULES: readonly ModuleName[] = [];
+export const IMPLEMENTED_MODULES: readonly ModuleName[] = ["offers"];
 
 /**
  * Runtime type guard: is the given string a known module?
@@ -78,9 +78,9 @@ export async function isModuleEnabled(
  * load, and an unconditional `upsert` would issue an UPDATE (and bump
  * `updated_at`) on every single request. We only write when the state actually
  * needs to change:
- *  - shop row missing      -> INSERT (first install)
- *  - shop was uninstalled  -> UPDATE `uninstalled_at = null` (reinstall)
- *  - shop already active   -> no DB write at all
+ *  - shop row missing      -> INSERT (first install) and create Offers enabled
+ *  - shop was uninstalled  -> UPDATE `uninstalled_at = null` (reinstall) and enable Offers
+ *  - shop already active   -> create the Offers config only when it is missing
  */
 export async function ensureShopRecord(shopDomain: string) {
   if (!shopDomain) {
@@ -92,25 +92,54 @@ export async function ensureShopRecord(shopDomain: string) {
   });
 
   if (!existing) {
-    return await db.shop.create({
+    const created = await db.shop.create({
       data: {
         domain: shopDomain,
         installedAt: new Date(),
         uninstalledAt: null,
       },
     });
+    await ensureOffersModule(created.id, true);
+    return created;
   }
 
   if (existing.uninstalledAt !== null) {
-    // Reinstall: reactivate the shop.
-    return await db.shop.update({
+    // Reinstall: reactivate the shop and turn Offers back on.
+    const reinstalled = await db.shop.update({
       where: { id: existing.id },
       data: { uninstalledAt: null },
     });
+    await ensureOffersModule(reinstalled.id, true);
+    return reinstalled;
   }
 
-  // Already active - no write.
+  await ensureOffersModule(existing.id, false);
   return existing;
+}
+
+async function ensureOffersModule(shopId: string, enableOnInstall: boolean) {
+  const current = await db.moduleConfig.findUnique({
+    where: { shopId_module: { shopId, module: "offers" } },
+  });
+
+  if (!current) {
+    await db.moduleConfig.create({
+      data: {
+        shopId,
+        module: "offers",
+        enabled: true,
+        settings: {},
+      },
+    });
+    return;
+  }
+
+  if (enableOnInstall && !current.enabled) {
+    await db.moduleConfig.update({
+      where: { id: current.id },
+      data: { enabled: true },
+    });
+  }
 }
 
 /**
